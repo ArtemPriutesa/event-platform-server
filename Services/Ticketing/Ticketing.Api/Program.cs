@@ -1,6 +1,7 @@
 using AutoMapper;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Serilog;
 using Serilog.Context;
 using Serilog.Events;
@@ -15,6 +16,8 @@ using Ticketing.Domain.Entities;
 using Ticketing.Domain.Exceptions;
 using Platform.ServiceDefaults;
 using Ticketing.Api.Grpc;
+using Ticketing.Api.HealthChecks;
+using Ticketing.Api.Metrics;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -30,10 +33,15 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
+builder.Services.AddGrpcHealthChecks();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<TicketingExceptionHandler>();
+
+// Criterion 6 & 7: Register OrdersMetrics as Singleton
+builder.Services.AddSingleton<OrdersMetrics>();
+
 builder.Services.AddDbContext<TicketingDbContext>(options => options
     .UseNpgsql(connectionString)
     .EnableDetailedErrors(builder.Environment.IsDevelopment()));
@@ -45,12 +53,19 @@ builder.Services.AddScoped<IReservationTicketTypeRepository, ReservationTicketTy
 builder.Services.AddScoped<ITicketRepository, TicketRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<ITicketingService, TicketingService>();
+builder.Services.AddScoped<Ticketing.Bll.Caching.ITicketingCacheService, Ticketing.Bll.Caching.TicketingCacheService>();
 builder.Services.AddValidatorsFromAssemblyContaining<Ticketing.Bll.Validation.TicketTypeQueryValidator>();
 builder.Services.AddAutoMapper(configuration =>
 {
     configuration.LicenseKey = builder.Configuration["AutoMapper:LicenseKey"];
     configuration.AddProfile<TicketingMappingProfile>();
 });
+
+// Criterion 8, 9, 11: Register database & redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("ticketing_database", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck("live", () => HealthCheckResult.Healthy("Ticketing process is alive"), tags: new[] { "live" });
 
 var app = builder.Build();
 app.Services.GetRequiredService<AutoMapper.IConfigurationProvider>().AssertConfigurationIsValid();
@@ -76,14 +91,12 @@ using (var scope = app.Services.CreateScope())
 
 app.MapControllers();
 app.MapGrpcService<TicketingGrpcService>();
-app.MapGet("/health", async (TicketingDbContext context, CancellationToken cancellationToken) =>
-{
-    var connected = await context.Database.CanConnectAsync(cancellationToken);
-    return connected
-        ? Results.Ok(new { status = "healthy", database = "connected" })
-        : Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Database unavailable");
-}).WithName("TicketingDatabaseHealth");
-app.MapHealthChecks("/alive");
+
+// Criterion 10: Map gRPC health checks protocol service
+app.MapGrpcHealthChecksService();
+
+// Criterion 11: Map separated /health/live and /health/ready endpoints
+app.MapPlatformHealthChecks();
 
 app.Run();
 

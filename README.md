@@ -228,3 +228,50 @@ Aggregator паралельно отримує каталог і відгуки 
 Контракти `catalog.proto`, `ticketing.proto` і `reviews.proto` лежать у `Protos` відповідних API та згенеровані як серверні контракти; копії клієнтів розміщені в `Platform.Aggregator/Protos`. Кожен сервіс публікує відповідний gRPC adapter, а Aggregator реєструє типізовані клієнти через Aspire service discovery. Для перевірки інфраструктури кешу перегляньте Redis у Dashboard та повторіть `GET /api/ticket-types/{id}` або `GET /api/events/{id}`: другий запит має збільшити cache hit. Записи у відповідні API очищують кеш.
 
 Для ручної перевірки запустіть AppHost командою з розділу «Швидкий запуск», переконайтеся в Dashboard, що всі ресурси `Running`, і викличте наведені вище маршрути через `http://localhost:5000`. Для трасування агрегованого запиту використовуйте `GET /api/aggregator/orders/{id}/full`; зупинка одного upstream має повертати доступну частину відповіді з попередженням.
+
+## Лабораторна №7: Резильєнтність, метрики та Health Checks
+
+У Лабораторній №7 платформу розширено механізмами resilience (Polly через .NET Aspire), бізнес-метриками через OpenTelemetry Meter API та дворівневими health checks (liveness/readiness).
+
+### 1. Обґрунтування параметрів політик клієнтів в Aggregator
+
+| Клієнт | Критичність | Retry політика | Circuit Breaker | Таймаути (спроба / загальний) | Обґрунтування вибору параметрів |
+|---|---|---|---|---|---|
+| **CatalogApiClient** (HTTP) | Критичний | 3 повтори, експоненційна затримка від 1 с, Jitter, лише безпечні методи (`DisableForUnsafeHttpMethods = true`) | Чутливий breaker: `FailureRatio = 0.3` (30%), `SamplingDuration = 10 с`, `MinimumThroughput = 3`, `BreakDuration = 5 с` | 3 с на спробу / 20 с загальний | Каталог подій є основним критичним сервісом платформи. Без даних події замовлення не має сенсу. Тому задано більше спроб (3) та чутливіший breaker (30% помилок), щоб швидше зафіксувати деградацію. Загальний таймаут (20 с) значно перевищує суму таймаутів спроб із затримками. |
+| **ReviewsApiClient** (HTTP) | Некритичний | 1 повтор, експоненційна затримка від 500 мс, Jitter, лише безпечні методи | Менш чутливий / fail-fast: `FailureRatio = 0.5` (50%), `SamplingDuration = 6 с`, `MinimumThroughput = 2`, `BreakDuration = 10 с` | 1.5 с на спробу / 4 с загальний | Відгуки є допоміжною (некритичною) інформацією для замовлення. У разі недоступності сервісу відгуків агрегатор повертає часткову відповідь із попередженням. Короткий таймаут (1.5 с/4 с) та лише 1 повтор запобігають затримці для клієнта (fast partial response). |
+| **OrdersApiClient** (HTTP) | Критичний | Standard Resilience Handler (3 повтори від 2 с з експоненційним jitter) | За замовчуванням (`FailureRatio = 0.1` при 100 запитах або 30 с) | 10 с / 30 с | Успадковано глобальну політику `AddStandardResilienceHandler` із `Platform.ServiceDefaults` без нашарування обробників. |
+| **CatalogGrpc / TicketingGrpc** (gRPC) | Критичний | `MethodConfig.RetryPolicy`: `MaxAttempts = 3`, `InitialBackoff = 0.5 с`, `MaxBackoff = 2 с`, `BackoffMultiplier = 1.5`, статуси: `Unavailable`, `DeadlineExceeded` | gRPC канал керує статусами відмов | Дедлайн виклику 4 с | gRPC повертає HTTP 200 навіть при збоях, тому стандартний HTTP handler не обробляє gRPC-статуси. Для gRPC-клієнтів налаштовано нативну `RetryPolicy` через `ServiceConfig` каналу. |
+| **ReviewsGrpc** (gRPC) | Некритичний | `MethodConfig.RetryPolicy`: `MaxAttempts = 2`, `InitialBackoff = 0.2 с`, `MaxBackoff = 1 с`, `BackoffMultiplier = 1.5`, статус: `Unavailable` | gRPC канал | Дедлайн виклику 4 с | Швидкий retry для некритичного gRPC сервісу. |
+
+### 2. Graceful Degradation для Redis
+- Всі операції читання/запису/видалення з Redis обгорнуто в блоки `try/catch` у `Platform.ServiceDefaults/Caching/HybridCache.cs` та у сервісах (`Ticketing.Bll.Caching.TicketingCacheService`, `EventCatalog.Bll.Caching.EventCatalogCacheService`).
+- При збої Redis помилка логується як `Warning` (`Redis cache read failed for {CacheKey}; falling back to database query (graceful degradation)`).
+- Запит **не падає**: сервіс прозоро читає дані напряму з бази даних (PostgreSQL/MongoDB). Повторне підключення автоматично відновлюється Aspire-інтеграцією.
+
+### 3. Бізнес-метрики (OpenTelemetry Meter API)
+- У кожному сервісі реалізовано Singleton-клас метрик, зареєстрований через `IMeterFactory`:
+  - `Ticketing.Api.Metrics.OrdersMetrics` (Meter `Orders.Api`):
+    - Лічильники: `orders.created`, `orders.confirmed`, `orders.cancelled` із тегом `order.status`.
+    - Гістограма: `orders.duration` (в мс, фіксує тривалість і для успішних, і для невдалих операцій із тегами `operation` та `result`).
+    - Gauge: `orders.awaiting_validation` (`ObservableGauge` для відстеження кількості активних замовлень у процесі підтвердження, без висококардинальних ID).
+  - `EventCatalog.Api.Metrics.CatalogMetrics` (Meter `Catalog.Api`):
+    - Лічильники: `catalog.events.created`, `catalog.events.published`.
+    - Гістограма: `catalog.operation.duration`.
+    - Gauge: `catalog.events.active`.
+  - `Reviews.Api.Metrics.ReviewsMetrics` (Meter `Reviews.Api`):
+    - Лічильник: `reviews.created` із тегом `rating`.
+    - Гістограма: `reviews.operation.duration`.
+    - Gauge: `reviews.total`.
+- Метричні простори зареєстровано в `Platform.ServiceDefaults/Extensions.cs`:
+  `metrics.AddMeter("Polly")`, `metrics.AddMeter("Orders.Api")`, `metrics.AddMeter("Catalog.Api")`, `metrics.AddMeter("Reviews.Api")`, `metrics.AddMeter("EventPlatform.BusinessMetrics")`.
+
+### 4. Health Checks та оркестрація в Aspire
+- **Liveness** (`/health/live`, `/alive`): перевіряє виключно стан процесу (< 100 мс, тег `"live"`). У разі збою оркестратор перезапускає контейнер.
+- **Readiness** (`/health/ready`, `/ready`, `/health`): перевіряє зовнішні інфраструктурні залежності (тег `"ready"`):
+  - **PostgreSQL**: `SELECT 1;` через `PostgreSqlHealthCheck` із таймаутом 5 с (теги: `database`, `ready`).
+  - **MongoDB**: ping-команда через `MongoDbHealthCheck` із таймаутом 5 с (теги: `database`, `ready`).
+  - **Redis**: перевірка кешу через `RedisHealthCheck`. У разі недоступності повертає статус **`Degraded`**, а не `Unhealthy`, оскільки кеш є опціональним компонентом.
+  - **gRPC Health Checking Protocol**: сервіси підключають `AddGrpcHealthChecks` і публікують ендпоінт через `MapGrpcHealthChecksService`. Aggregator реалізує `GrpcServiceHealthCheck` на базі `Health.HealthClient` із дедлайном 2 с і конвертацією `RpcException` у стан `Unhealthy`.
+  - Ендпоінти повертають деталізований JSON із часом та статусом кожної залежності й доступні не лише в Development.
+- **Aspire AppHost**: кожен проєкт налаштовано з `.WithHttpHealthCheck("/health")`. Завдяки цьому Aspire Dashboard показує реальний стан компонентів, а `WaitFor` очікує переходу залежності у стан `Healthy` перед запуском споживача.
+

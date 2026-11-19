@@ -10,6 +10,9 @@ using Dapper;
 using Platform.ServiceDefaults;
 using Serilog;
 using EventCatalog.Api.Grpc;
+using EventCatalog.Api.HealthChecks;
+using EventCatalog.Api.Metrics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -17,8 +20,12 @@ builder.Host.AddPlatformSerilog("catalog-api");
 
 builder.Services.AddControllers();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
+builder.Services.AddGrpcHealthChecks();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+// Criterion 6 & 7: Register CatalogMetrics as Singleton
+builder.Services.AddSingleton<CatalogMetrics>();
 
 var connectionString = builder.Configuration.GetConnectionString("EventCatalog");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -39,6 +46,12 @@ builder.Services.AddScoped<IEventService, EventService>();
 builder.Services.AddAutoMapper(configuration =>
     configuration.AddMaps(typeof(EventCatalogMappingProfile).Assembly));
 
+// Criterion 8, 9, 11: Register database & redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgreSqlHealthCheck>("event_catalog_database", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck("live", () => HealthCheckResult.Healthy("EventCatalog process is alive"), tags: new[] { "live" });
+
 var app = builder.Build();
 app.UsePlatformRequestContext();
 app.UseSerilogRequestLogging();
@@ -55,13 +68,10 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 app.MapGrpcService<CatalogGrpcService>();
 
-app.MapGet("/health", async (NpgsqlDataSource dataSource, CancellationToken cancellationToken) =>
-{
-    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-    await using var command = new NpgsqlCommand("SELECT 1;", connection);
-    await command.ExecuteScalarAsync(cancellationToken);
-    return Results.Ok(new { status = "healthy", database = "connected" });
-}).WithName("DatabaseHealth");
-app.MapHealthChecks("/alive");
+// Criterion 10: Map gRPC health checks protocol service
+app.MapGrpcHealthChecksService();
+
+// Criterion 11: Map separated /health/live and /health/ready endpoints
+app.MapPlatformHealthChecks();
 
 app.Run();

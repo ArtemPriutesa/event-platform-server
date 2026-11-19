@@ -5,6 +5,9 @@ using Reviews.Infrastructure.Mongo;
 using Platform.ServiceDefaults;
 using Serilog;
 using Reviews.Api.Grpc;
+using Reviews.Api.HealthChecks;
+using Reviews.Api.Metrics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -16,12 +19,23 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddControllers();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
+builder.Services.AddGrpcHealthChecks();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+// Criterion 6 & 7: Register ReviewsMetrics as Singleton
+builder.Services.AddSingleton<ReviewsMetrics>();
+
 builder.Services.AddApplication(builder.Configuration["AutoMapper:LicenseKey"]);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Criterion 8, 9, 11: Register MongoDB and Redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
+builder.Services.AddHealthChecks()
+    .AddCheck<MongoDbHealthCheck>("mongodb", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck("live", () => HealthCheckResult.Healthy("Reviews process is alive"), tags: new[] { "live" });
 
 var app = builder.Build();
 app.Services.GetRequiredService<AutoMapper.IConfigurationProvider>().AssertConfigurationIsValid();
@@ -35,13 +49,13 @@ if (app.Environment.IsDevelopment())
 }
 app.MapControllers();
 app.MapGrpcService<ReviewsGrpcService>();
-app.MapGet("/health", async (MongoDbContext context, CancellationToken cancellationToken) =>
-{
-    await context.Database.RunCommandAsync<MongoDB.Bson.BsonDocument>(new MongoDB.Bson.BsonDocument("ping", 1),
-        cancellationToken: cancellationToken);
-    return Results.Ok(new { status = "healthy", database = "connected" });
-}).WithName("MongoDatabaseHealth");
-app.MapHealthChecks("/alive");
+
+// Criterion 10: Map gRPC health checks protocol service
+app.MapGrpcHealthChecksService();
+
+// Criterion 11: Map separated /health/live and /health/ready endpoints
+app.MapPlatformHealthChecks();
+
 app.Run();
 
 public partial class Program;

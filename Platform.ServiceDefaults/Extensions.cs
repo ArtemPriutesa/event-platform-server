@@ -1,10 +1,15 @@
+using System.Diagnostics.Metrics;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Platform.ServiceDefaults.Caching;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using Platform.ServiceDefaults.Caching;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
@@ -27,9 +32,13 @@ public static class Extensions
         builder.Services.AddSingleton<GrpcLoggingInterceptor>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddTransient<CorrelationIdHandler>();
-        builder.Services.ConfigureHttpClientDefaults(http => http
-            .AddHttpMessageHandler<CorrelationIdHandler>()
-            .AddServiceDiscovery());
+
+        // Criterion 1: Standard Resilience Handler for all HTTP clients (no nesting)
+        builder.Services.ConfigureHttpClientDefaults(http =>
+            http.AddHttpMessageHandler<CorrelationIdHandler>()
+                .AddServiceDiscovery()
+                .AddStandardResilienceHandler());
+
         return builder;
     }
 
@@ -56,6 +65,70 @@ public static class Extensions
             }
         });
         return app;
+    }
+
+    /// <summary>
+    /// Criterion 11: Maps separated liveness and readiness health check endpoints.
+    /// /health/live: process only (<100ms), tag "live", no external dependencies.
+    /// /health/ready: dependencies, tag "ready", with detailed JSON output for each check.
+    /// Available not only in Development.
+    /// </summary>
+    public static void MapPlatformHealthChecks(this WebApplication app)
+    {
+        // Liveness: process is alive
+        app.MapHealthChecks("/health/live", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("live"),
+            ResponseWriter = WriteDetailedJson
+        });
+
+        // Readiness: external dependencies ready
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("ready"),
+            ResponseWriter = WriteDetailedJson
+        });
+
+        // General /health endpoint (ready checks + all)
+        app.MapHealthChecks("/health", new HealthCheckOptions
+        {
+            Predicate = _ => true,
+            ResponseWriter = WriteDetailedJson
+        });
+
+        // Compatibility aliases
+        app.MapHealthChecks("/alive", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("live"),
+            ResponseWriter = WriteDetailedJson
+        });
+
+        app.MapHealthChecks("/ready", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains("ready"),
+            ResponseWriter = WriteDetailedJson
+        });
+    }
+
+    public static Task WriteDetailedJson(HttpContext context, HealthReport report)
+    {
+        context.Response.ContentType = "application/json";
+        var result = JsonSerializer.Serialize(new
+        {
+            status = report.Status.ToString(),
+            duration = report.TotalDuration.TotalMilliseconds,
+            entries = report.Entries.ToDictionary(
+                e => e.Key,
+                e => new
+                {
+                    status = e.Value.Status.ToString(),
+                    description = e.Value.Description,
+                    duration = e.Value.Duration.TotalMilliseconds,
+                    tags = e.Value.Tags,
+                    exception = e.Value.Exception?.Message
+                })
+        }, new JsonSerializerOptions { WriteIndented = true });
+        return context.Response.WriteAsync(result, Encoding.UTF8);
     }
 
     public static void AddPlatformSerilog(this ConfigureHostBuilder host, string serviceName)
@@ -85,7 +158,12 @@ public static class Extensions
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
-                .AddMeter(CacheTelemetry.MeterName))
+                .AddMeter(CacheTelemetry.MeterName)
+                .AddMeter("Polly")
+                .AddMeter("Orders.Api")
+                .AddMeter("Catalog.Api")
+                .AddMeter("Reviews.Api")
+                .AddMeter("EventPlatform.BusinessMetrics"))
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
                 .AddAspNetCoreInstrumentation(options => options.RecordException = true)

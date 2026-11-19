@@ -21,6 +21,9 @@ builder.Services.AddReverseProxy()
         new ClusterConfig { ClusterId = "aggregator-api", Destinations = new Dictionary<string, DestinationConfig> { ["aggregator"] = new() { Address = "https+http://aggregator-api" } } }
     ]);
 
+builder.Services.AddHealthChecks()
+    .AddCheck("live", () => Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy("API Gateway is healthy"), tags: new[] { "live", "ready" });
+
 var app = builder.Build();
 app.UsePlatformRequestContext();
 app.Use(async (context, next) =>
@@ -37,5 +40,5 @@ app.Use(async (context, next) =>
     }
 });
 app.MapReverseProxy();
-app.MapHealthChecks("/alive");
+app.MapPlatformHealthChecks();
 app.Run();
