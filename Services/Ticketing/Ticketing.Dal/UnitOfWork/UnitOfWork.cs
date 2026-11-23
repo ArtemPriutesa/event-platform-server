@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Ticketing.Dal.Persistence;
 using Ticketing.Dal.Repositories;
 using Ticketing.Domain.Exceptions;
@@ -12,14 +13,65 @@ public sealed class UnitOfWork(
     IEagerReservationRepository eagerReservations,
     IExplicitReservationRepository explicitReservations,
     IReservationTicketTypeRepository reservationTicketTypes,
-    ITicketRepository tickets) : IUnitOfWork
+    ITicketRepository tickets,
+    IProcessedEventsRepository processedEvents,
+    IEventCopyRepository eventCopies) : IUnitOfWork
 {
+    private IDbContextTransaction? _currentTransaction;
+
     public ITicketTypeRepository TicketTypes { get; } = ticketTypes;
     public IReservationRepository Reservations { get; } = reservations;
     public IEagerReservationRepository EagerReservations { get; } = eagerReservations;
     public IExplicitReservationRepository ExplicitReservations { get; } = explicitReservations;
     public IReservationTicketTypeRepository ReservationTicketTypes { get; } = reservationTicketTypes;
     public ITicketRepository Tickets { get; } = tickets;
+    public IProcessedEventsRepository ProcessedEvents { get; } = processedEvents;
+    public IEventCopyRepository EventCopies { get; } = eventCopies;
+
+    public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_currentTransaction is not null) return;
+        _currentTransaction = await context.Database.BeginTransactionAsync(cancellationToken);
+    }
+
+    public async Task CommitAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await SaveChangesAsync(cancellationToken);
+            if (_currentTransaction is not null)
+            {
+                await _currentTransaction.CommitAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            if (_currentTransaction is not null)
+            {
+                await _currentTransaction.DisposeAsync();
+                _currentTransaction = null;
+            }
+        }
+    }
+
+    public async Task RollbackAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (_currentTransaction is not null)
+            {
+                await _currentTransaction.RollbackAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            if (_currentTransaction is not null)
+            {
+                await _currentTransaction.DisposeAsync();
+                _currentTransaction = null;
+            }
+        }
+    }
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

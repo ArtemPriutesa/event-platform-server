@@ -10,7 +10,12 @@ public interface IUnitOfWork
     IExplicitReservationRepository ExplicitReservations { get; }
     IReservationTicketTypeRepository ReservationTicketTypes { get; }
     ITicketRepository Tickets { get; }
+    IProcessedEventsRepository ProcessedEvents { get; }
+    IEventCopyRepository EventCopies { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+    Task BeginTransactionAsync(CancellationToken cancellationToken = default);
+    Task CommitAsync(CancellationToken cancellationToken = default);
+    Task RollbackAsync(CancellationToken cancellationToken = default);
     Task<TResult> ExecuteInTransactionAsync<TResult>(
         Func<CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken = default);

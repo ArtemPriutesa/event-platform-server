@@ -15,6 +15,7 @@ using Ticketing.Dal.UnitOfWork;
 using Ticketing.Domain.Entities;
 using Ticketing.Domain.Exceptions;
 using Platform.ServiceDefaults;
+using Platform.EventBus;
 using Ticketing.Api.Grpc;
 using Ticketing.Api.HealthChecks;
 using Ticketing.Api.Metrics;
@@ -42,6 +43,12 @@ builder.Services.AddExceptionHandler<TicketingExceptionHandler>();
 // Criterion 6 & 7: Register OrdersMetrics as Singleton
 builder.Services.AddSingleton<OrdersMetrics>();
 
+// Частина 1.2 — Підключення через Aspire.RabbitMQ.Client
+builder.AddRabbitMQClient("messaging");
+
+// Частина 2.2 — Реєстрація IEventPublisher
+builder.Services.AddEventPublisher();
+
 builder.Services.AddDbContext<TicketingDbContext>(options => options
     .UseNpgsql(connectionString)
     .EnableDetailedErrors(builder.Environment.IsDevelopment()));
@@ -51,9 +58,20 @@ builder.Services.AddScoped<IEagerReservationRepository, EagerReservationReposito
 builder.Services.AddScoped<IExplicitReservationRepository, ExplicitReservationRepository>();
 builder.Services.AddScoped<IReservationTicketTypeRepository, ReservationTicketTypeRepository>();
 builder.Services.AddScoped<ITicketRepository, TicketRepository>();
+builder.Services.AddScoped<IProcessedEventsRepository, ProcessedEventsRepository>();
+builder.Services.AddScoped<IEventCopyRepository, EventCopyRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<ITicketingService, TicketingService>();
 builder.Services.AddScoped<Ticketing.Bll.Caching.ITicketingCacheService, Ticketing.Bll.Caching.TicketingCacheService>();
+
+// Частина 3.2 — Реєстрація обробників інтеграційних подій (Scoped)
+builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegrationEventHandler<Platform.EventBus.Events.EventTitleChangedEvent>, Ticketing.Api.IntegrationEvents.Handlers.EventTitleChangedEventHandler>();
+builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegrationEventHandler<Platform.EventBus.Events.EventRenamedEvent>, Ticketing.Api.IntegrationEvents.Handlers.EventRenamedEventHandler>();
+builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegrationEventHandler<Platform.EventBus.Events.ProductPriceChangedEvent>, Ticketing.Api.IntegrationEvents.Handlers.ProductPriceChangedEventHandler>();
+builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegrationEventHandler<Platform.EventBus.Events.ProductRenamedEvent>, Ticketing.Api.IntegrationEvents.Handlers.ProductRenamedEventHandler>();
+
+// Частина 3.1 — Реєстрація фонового споживача черги RabbitMQ
+builder.Services.AddHostedService<Ticketing.Api.IntegrationEvents.CatalogEventsConsumer>();
 builder.Services.AddValidatorsFromAssemblyContaining<Ticketing.Bll.Validation.TicketTypeQueryValidator>();
 builder.Services.AddAutoMapper(configuration =>
 {

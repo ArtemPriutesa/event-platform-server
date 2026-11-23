@@ -68,6 +68,16 @@ public sealed class TicketType : AuditableEntity
         Price = price;
     }
 
+    public void UpdateEventTitleSnapshot(string newTitle)
+    {
+        if (string.IsNullOrWhiteSpace(newTitle))
+        {
+            throw new DomainException("Event title cannot be empty.");
+        }
+
+        EventTitleSnapshot = newTitle.Trim();
+    }
+
     public void ChangeQuantity(int totalQuantity)
     {
         if (totalQuantity < ReservedQuantity + SoldQuantity)
