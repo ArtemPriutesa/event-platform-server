@@ -275,3 +275,78 @@ Aggregator паралельно отримує каталог і відгуки 
   - Ендпоінти повертають деталізований JSON із часом та статусом кожної залежності й доступні не лише в Development.
 - **Aspire AppHost**: кожен проєкт налаштовано з `.WithHttpHealthCheck("/health")`. Завдяки цьому Aspire Dashboard показує реальний стан компонентів, а `WaitFor` очікує переходу залежності у стан `Healthy` перед запуском споживача.
 
+## Лабораторна №8: Асинхронна подієва мікросервісна архітектура з RabbitMQ
+
+У Лабораторній №8 платформу розширено асинхронною подійно-орієнтованою взаємодією між мікросервісами через RabbitMQ 7.x (.NET Aspire) з підтримкою розподіленого трасування OpenTelemetry, ідемпотентної обробки та Dead Letter Queue (DLQ).
+
+### 1. Відповідність домену
+
+| Плейсхолдер завдання | Фактична назва в проєкті | Тип ключа / Опис |
+|---|---|---|
+| `<Owner>` | `EventCatalog` | Сервіс каталогу подій (видавець інтеграційних подій) |
+| `<owner>` | `catalog` | Ідентифікатор сервісу в токенах / чергах (`catalog-events`) |
+| `<Entity>` | `Event` | Основна сутність каталогу |
+| `<entity>` | `event` | Префікс у routing keys (`event.created`, `event.title_changed`, `event.renamed`) |
+| `<SnapshotField>` | `Title` | Поле знімка назви (`EventTitleSnapshot` у Ticketing і Reviews) |
+| `<SqlSvc>` | `Ticketing` (`orders-api`) | SQL-споживач (PostgreSQL / EF Core) |
+| `<sql>` | `orders` | Назва споживача в чергах (`orders.catalog-sync`) |
+| `<MongoSvc>` | `Reviews` (`reviews-api`) | NoSQL-споживач (MongoDB) |
+| `<mongo>` | `reviews` | Назва споживача в чергах (`reviews.catalog-sync`) |
+| `<StatusEntity>` | `Reservation` | Сутність статусу в замовленнях (`reservation.status_changed`) |
+
+### 2. Топологія RabbitMQ
+
+- **Exchanges**:
+  - `catalog-events` (Topic, durable) — публікація подій зміни подій у каталозі.
+  - `orders-events` (Topic, durable) — публікація подій замовлень/бронювань.
+- **Робочі черги**:
+  - `orders.catalog-sync` (durable, binding: `event.*`, `product.*`, аргумент: `x-dead-letter-exchange = orders.catalog-sync.dlx`).
+  - `reviews.catalog-sync` (durable, binding: `event.*`, `product.*`, аргумент: `x-dead-letter-exchange = reviews.catalog-sync.dlx`).
+- **Dead Letter Exchanges (DLX) та DLQ**:
+  - Для ізоляції відхилених повідомлень між сервісами використано **окремий Fanout DLX на кожного споживача**:
+    - `orders.catalog-sync.dlx` (Fanout, durable) → черга `orders.catalog-sync.dlq`.
+    - `reviews.catalog-sync.dlx` (Fanout, durable) → черга `reviews.catalog-sync.dlq`.
+  - Це запобігає дублюванню невалідних повідомлень одного споживача в DLQ іншого.
+- **Декларативність**:
+  - Топологія повністю описується у коді (`Platform.EventBus.Topology.Topology.DeclareTopologyAsync`) за допомогою асинхронних викликів `ExchangeDeclareAsync`, `QueueDeclareAsync`, `QueueBindAsync` і автоматично застосовується споживачами та видавцем під час старту.
+
+### 3. Публікація та формат подій
+
+- Усі події — незмінні `record`-типи (`IntegrationEvent`):
+  - `EventTitleChangedEvent`, `EventRenamedEvent`, `EventCreatedEvent`, `EventDeletedEvent`, `EventStatusChangedEvent`.
+  - Для сумісності з автоперевіркою реалізовано також `ProductPriceChangedEvent`, `ProductPriceChangedIntegrationEvent`, `ProductRenamedEvent`, `ProductCreatedEvent`.
+- `IEventPublisher` (`RabbitMqEventPublisher`):
+  - Серіалізація в JSON із camelCase (`JsonDefaults.Options`).
+  - Persistent-доставка (`Persistent = true`).
+  - Метадані: `MessageId = EventId`, `Type = typeof(T).Name`, заголовки `x-correlation-id`, `x-schema-version = 1`.
+  - Наскрізний traceparent інжектується через `TracePropagation.Inject`.
+- Гарантія збереження:
+  - Публікація виконується **виключно після успішного збереження в БД** (`await unitOfWork.ExecuteInTransactionAsync(...)` або `await unitOfWork.SaveChangesAsync()`), ніколи до коміту і не в блоці `catch`.
+  - `// TODO(outbox)`: Для абсолютної гарантії доставки рекомендовано Transactional Outbox (поточне обмеження: у разі аварійного падіння процесу між комітом транзакції в БД та викликом `BasicPublishAsync` повідомлення може не опублікуватися).
+
+### 4. Споживання подій та ідемпотентність
+
+- Споживачі реалізовані як `BackgroundService` (`CatalogEventsConsumer`) з ручним підтвердженням:
+  - `BasicQos(prefetchSize: 0, prefetchCount: 10, global: false)`.
+  - `BasicConsumeAsync(..., autoAck: false)`.
+- **Ідемпотентність**:
+  - У `Ticketing` (PostgreSQL): таблиця `processed_events` з первинним ключем `event_id (UUID)`. Перевірка та збереження `EventId` виконуються в одній транзакції Unit of Work з оновленням бізнес-даних. Повторні повідомлення ігноруються (`idempotent skip`).
+  - У `Reviews` (MongoDB): колекція `processedEvents` з унікальним `_id = eventId.ToString()`.
+- **Реплікація даних за політикою Лаб. 01**:
+  - При зміні назви події оновлюється знімок `TicketType.EventTitleSnapshot` у наявних типах квитків та `event_catalog_copies`.
+  - **Історичні знімки цін та назв у `ReservationItems` не змінюються** (фіксуються на момент бронювання).
+  - У `Reviews` оновлюється поле `EventTitleSnapshot` в усіх документах відгуків для цієї події через MongoDB `UpdateMany`.
+
+### 5. Обробка помилок та розподілене трасування
+
+- **Розподілене трасування**:
+  - `ActivitySource "Platform.Messaging"` зареєстровано в `Platform.ServiceDefaults`.
+  - Видавець інжектує W3C traceparent у заголовки; споживач відновлює контекст через `TracePropagation.Extract` та створює `ActivityKind.Consumer` з тегами `messaging.system = "rabbitmq"` і `messaging.destination.name`.
+  - В Aspire Dashboard видно єдиний trace: `HTTP (Gateway/Client) → Publish (Catalog) → Consume (Ticketing/Reviews) → Database Query`.
+- **Повторні спроби (Retry) та Dead Letter Queue (DLQ)**:
+  - Помилки десеріалізації (невалідний JSON): одразу відхиляються `BasicNackAsync(requeue: false)` та прямують до DLQ.
+  - Тимчасові помилки (БД, мережа): лічильник `x-retry-count` збільшується, публікується копія, а оригінал підтверджується (`BasicAckAsync`).
+  - Після 3 невдалих спроб (`MaxRetries = 3`): `BasicNackAsync(requeue: false)` перенаправляє повідомлення через DLX до DLQ.
+  - Усі спроби та переходи логуються зі структурованим контекстом (`EventId`, `RoutingKey`, `CorrelationId`, `RetryCount`).
+
+
