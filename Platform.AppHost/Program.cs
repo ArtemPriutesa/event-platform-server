@@ -25,6 +25,9 @@ var reviewsDatabase = mongo.AddDatabase("Reviews", "event_platform_payments");
 var redis = builder.AddRedis("redis")
     .WithDataVolume("event-platform-laba7-redis-data");
 
+// Частина 1.1 — RabbitMQ брокер із volume та Management Plugin (порт 15672)
+var rabbit = builder.AddRabbitMQ("messaging").WithDataVolume().WithManagementPlugin();
+
 // Criterion 12: WithHttpHealthCheck("/health") enables health status reporting in Aspire Dashboard
 // and ensures WaitFor waits for Healthy status rather than just running.
 
@@ -32,24 +35,30 @@ var catalog = builder.AddProject<Projects.EventCatalog_Api>("catalog-api")
     .WithHttpHealthCheck("/health")
     .WithReference(eventCatalogDatabase)
     .WithReference(redis)
+    .WithReference(rabbit)
     .WaitFor(redis)
-    .WaitFor(eventCatalogDatabase);
+    .WaitFor(eventCatalogDatabase)
+    .WaitFor(rabbit);
 
 var orders = builder.AddProject<Projects.Ticketing_Api>("orders-api")
     .WithHttpEndpoint(port: 5003, name: "http")
     .WithHttpHealthCheck("/health")
     .WithReference(ticketingDatabase)
     .WithReference(redis)
+    .WithReference(rabbit)
     .WaitFor(redis)
-    .WaitFor(ticketingDatabase);
+    .WaitFor(ticketingDatabase)
+    .WaitFor(rabbit);
 
 var reviews = builder.AddProject<Projects.Reviews_Api>("reviews-api")
     .WithHttpEndpoint(port: 5004, name: "http")
     .WithHttpHealthCheck("/health")
     .WithReference(reviewsDatabase)
     .WithReference(redis)
+    .WithReference(rabbit)
     .WaitFor(redis)
-    .WaitFor(reviewsDatabase);
+    .WaitFor(reviewsDatabase)
+    .WaitFor(rabbit);
 
 var aggregator = builder.AddProject<Projects.Aggregator>("aggregator-api")
     .WithHttpEndpoint(port: 5005, name: "http")

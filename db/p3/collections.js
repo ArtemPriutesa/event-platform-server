@@ -106,6 +106,14 @@ const definitions = {
       attachments: { bsonType: "array", items: { bsonType: "string" } },
       createdAt: { bsonType: "date" }
     }
+  },
+  processedEvents: {
+    required: ["_id", "eventType", "processedAt"],
+    properties: {
+      _id: { bsonType: "string" },
+      eventType: { bsonType: "string", minLength: 1 },
+      processedAt: { bsonType: "date" }
+    }
   }
 };
 

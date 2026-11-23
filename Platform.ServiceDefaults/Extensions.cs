@@ -31,6 +31,7 @@ public static class Extensions
         builder.Services.AddSingleton<IHybridCache, HybridCache>();
         builder.Services.AddSingleton<GrpcLoggingInterceptor>();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<ICorrelationContext, CorrelationContext>();
         builder.Services.AddTransient<CorrelationIdHandler>();
 
         // Criterion 1: Standard Resilience Handler for all HTTP clients (no nesting)
@@ -160,6 +161,7 @@ public static class Extensions
                 .AddMeter("EventPlatform.BusinessMetrics"))
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
+                .AddSource("Platform.Messaging")
                 .AddAspNetCoreInstrumentation(options => options.RecordException = true)
                 .AddHttpClientInstrumentation(options => options.RecordException = true)
                 .AddSqlClientInstrumentation(options => options.RecordException = true)

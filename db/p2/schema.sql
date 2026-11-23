@@ -115,3 +115,19 @@ CREATE INDEX tickets_reservation_item_status_idx
     ON tickets (reservation_item_id, status)
     INCLUDE (public_id, issued_at, used_at)
     WHERE is_deleted = FALSE;
+
+-- Частина 3.3 — dbo.ProcessedEvents (таблиця оброблених подій для ідемпотентності)
+CREATE TABLE IF NOT EXISTS processed_events (
+    event_id UUID PRIMARY KEY,
+    event_type VARCHAR(200) NOT NULL,
+    processed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Локальна копія довідника Event з колонкою LastEventAt
+CREATE TABLE IF NOT EXISTS event_catalog_copies (
+    event_public_id UUID PRIMARY KEY,
+    title VARCHAR(250) NOT NULL,
+    last_event_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ
+);
