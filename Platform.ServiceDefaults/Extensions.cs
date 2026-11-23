@@ -67,12 +67,6 @@ public static class Extensions
         return app;
     }
 
-    /// <summary>
-    /// Criterion 11: Maps separated liveness and readiness health check endpoints.
-    /// /health/live: process only (<100ms), tag "live", no external dependencies.
-    /// /health/ready: dependencies, tag "ready", with detailed JSON output for each check.
-    /// Available not only in Development.
-    /// </summary>
     public static void MapPlatformHealthChecks(this WebApplication app)
     {
         // Liveness: process is alive

@@ -1,11 +1,6 @@
 using System.Diagnostics.Metrics;
 
 namespace Platform.ServiceDefaults.Metrics;
-
-/// <summary>
-/// Criterion 6: Business metrics class with counters created via IMeterFactory.
-/// Criterion 7: Histograms for request duration + gauge-metrics with low cardinality.
-/// </summary>
 public sealed class BusinessMetrics : IDisposable
 {
     public const string MeterName = "EventPlatform.BusinessMetrics";
@@ -88,11 +83,9 @@ public sealed class BusinessMetrics : IDisposable
     public void RecordReservationConfirmed() { _reservationsConfirmed.Add(1); Interlocked.Decrement(ref _activeReservations); }
     public void RecordReservationCancelled() { _reservationsCancelled.Add(1); if (_activeReservations > 0) Interlocked.Decrement(ref _activeReservations); }
 
-    /// <summary>Record request duration with low-cardinality operation tag.</summary>
     public void RecordRequestDuration(double milliseconds, string operation) =>
         _requestDuration.Record(milliseconds, new KeyValuePair<string, object?>("operation", operation));
 
-    /// <summary>Record db query duration with low-cardinality entity tag.</summary>
     public void RecordDbQueryDuration(double milliseconds, string entity) =>
         _dbQueryDuration.Record(milliseconds, new KeyValuePair<string, object?>("entity", entity));
 

@@ -2,11 +2,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 
 namespace EventCatalog.Api.HealthChecks;
-
-/// <summary>
-/// Criterion 8: Lightweight database health check running "SELECT 1;"
-/// Tags: database, ready; Timeout: 5 seconds.
-/// </summary>
 public sealed class PostgreSqlHealthCheck(NpgsqlDataSource dataSource) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)

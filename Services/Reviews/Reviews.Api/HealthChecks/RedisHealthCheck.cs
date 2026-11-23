@@ -2,11 +2,6 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Reviews.Api.HealthChecks;
-
-/// <summary>
-/// Criterion 9: Redis health check returning Degraded status on failure (cache is optional).
-/// Tags: cache, ready; Timeout: 5 seconds.
-/// </summary>
 public sealed class RedisHealthCheck(IDistributedCache distributedCache) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)

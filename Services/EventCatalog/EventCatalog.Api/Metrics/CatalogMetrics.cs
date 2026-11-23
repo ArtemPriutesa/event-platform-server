@@ -1,16 +1,6 @@
 using System.Diagnostics.Metrics;
 
 namespace EventCatalog.Api.Metrics;
-
-/// <summary>
-/// Criterion 6 & 7: Catalog business metrics class.
-/// Singleton registered in DI.
-/// Meter named "Catalog.Api" created via IMeterFactory.
-/// Counter with tags and "catalog." prefix.
-/// Histogram for duration in ms for all executions.
-/// ObservableGauge for current active events.
-/// Low cardinality tags only.
-/// </summary>
 public sealed class CatalogMetrics : IDisposable
 {
     public const string MeterName = "Catalog.Api";

@@ -4,12 +4,6 @@ using Grpc.Net.Client;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Platform.Aggregator.HealthChecks;
-
-/// <summary>
-/// Criterion 10: Custom IHealthCheck in Aggregator checking downstream gRPC services
-/// via gRPC Health Checking Protocol using HealthClient with a short 2-second deadline.
-/// Converts RpcException to Unhealthy status.
-/// </summary>
 public sealed class GrpcServiceHealthCheck : IHealthCheck
 {
     private readonly string _serviceName;

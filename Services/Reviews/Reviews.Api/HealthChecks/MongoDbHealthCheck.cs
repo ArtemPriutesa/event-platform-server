@@ -3,11 +3,6 @@ using MongoDB.Bson;
 using Reviews.Infrastructure.Mongo;
 
 namespace Reviews.Api.HealthChecks;
-
-/// <summary>
-/// Criterion 8: Lightweight MongoDB health check running "ping".
-/// Tags: database, ready; Timeout: 5 seconds.
-/// </summary>
 public sealed class MongoDbHealthCheck(MongoDbContext mongoContext) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)

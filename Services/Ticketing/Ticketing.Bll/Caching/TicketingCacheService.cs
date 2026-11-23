@@ -3,12 +3,6 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
 namespace Ticketing.Bll.Caching;
-
-/// <summary>
-/// Criterion 5: Graceful degradation for Redis cache.
-/// Cache operations are wrapped in try/catch; any Redis failure is logged as a Warning
-/// and does NOT fail the request — the service seamlessly falls back to reading from the database.
-/// </summary>
 public interface ITicketingCacheService
 {
     Task<T?> GetOrSetAsync<T>(string key, Func<Task<T>> databaseQuery, TimeSpan? ttl = null, CancellationToken cancellationToken = default);

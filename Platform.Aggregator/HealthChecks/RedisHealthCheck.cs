@@ -2,10 +2,6 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Platform.Aggregator.HealthChecks;
-
-/// <summary>
-/// Criterion 9: Redis health check returning Degraded status on failure.
-/// </summary>
 public sealed class RedisHealthCheck(IDistributedCache distributedCache) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)

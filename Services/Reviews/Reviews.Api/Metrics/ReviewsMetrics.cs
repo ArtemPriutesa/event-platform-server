@@ -1,16 +1,6 @@
 using System.Diagnostics.Metrics;
 
 namespace Reviews.Api.Metrics;
-
-/// <summary>
-/// Criterion 6 & 7: Reviews business metrics class.
-/// Singleton registered in DI.
-/// Meter named "Reviews.Api" created via IMeterFactory.
-/// Counter with tags and "reviews." prefix.
-/// Histogram for duration in ms for all executions.
-/// ObservableGauge for review status.
-/// Low cardinality tags only.
-/// </summary>
 public sealed class ReviewsMetrics : IDisposable
 {
     public const string MeterName = "Reviews.Api";

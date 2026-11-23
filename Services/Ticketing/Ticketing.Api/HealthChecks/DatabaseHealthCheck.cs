@@ -3,11 +3,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Ticketing.Dal.Persistence;
 
 namespace Ticketing.Api.HealthChecks;
-
-/// <summary>
-/// Criterion 8: Lightweight database health check running "SELECT 1" or CanConnectAsync.
-/// Tags: database, ready; Timeout: 5 seconds.
-/// </summary>
 public sealed class DatabaseHealthCheck(TicketingDbContext dbContext) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)

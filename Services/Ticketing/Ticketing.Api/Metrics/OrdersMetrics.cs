@@ -1,16 +1,6 @@
 using System.Diagnostics.Metrics;
 
 namespace Ticketing.Api.Metrics;
-
-/// <summary>
-/// Criterion 6 & 7: Orders business metrics class.
-/// Singleton registered in DI.
-/// Meter named "Orders.Api" created via IMeterFactory.
-/// Counter with tags and "orders." prefix.
-/// Histogram for duration in ms for all executions (successful & failed).
-/// ObservableGauge for current state (orders in AwaitingValidation / active).
-/// Low cardinality tags only (no user IDs or request IDs).
-/// </summary>
 public sealed class OrdersMetrics : IDisposable
 {
     public const string MeterName = "Orders.Api";
