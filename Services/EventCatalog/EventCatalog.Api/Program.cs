@@ -8,6 +8,7 @@ using EventCatalog.Domain.Catalog;
 using Npgsql;
 using Dapper;
 using Platform.ServiceDefaults;
+using Platform.EventBus;
 using Serilog;
 using EventCatalog.Api.Grpc;
 using EventCatalog.Api.HealthChecks;
@@ -26,6 +27,12 @@ builder.Services.AddSwaggerGen();
 
 // Criterion 6 & 7: Register CatalogMetrics as Singleton
 builder.Services.AddSingleton<CatalogMetrics>();
+
+// Частина 1.2 — Підключення через Aspire.RabbitMQ.Client
+builder.AddRabbitMQClient("messaging");
+
+// Частина 2.2 — Реєстрація IEventPublisher
+builder.Services.AddEventPublisher();
 
 var connectionString = builder.Configuration.GetConnectionString("EventCatalog");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -53,6 +60,18 @@ builder.Services.AddHealthChecks()
     .AddCheck("live", () => HealthCheckResult.Healthy("EventCatalog process is alive"), tags: new[] { "live" });
 
 var app = builder.Build();
+
+// Частина 1.3 — Оголошення топології на старті
+try
+{
+    var connection = app.Services.GetRequiredService<RabbitMQ.Client.IConnection>();
+    await using var channel = await connection.CreateChannelAsync();
+    await Platform.EventBus.Topology.Topology.DeclareTopologyAsync(channel);
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Failed to declare RabbitMQ topology at startup; will be declared by consumers");
+}
 app.UsePlatformRequestContext();
 app.UseSerilogRequestLogging();
 

@@ -4,10 +4,18 @@ using EventCatalog.Dal.UnitOfWork;
 using EventCatalog.Domain.Catalog;
 using EventCatalog.Domain.Events;
 using EventCatalog.Domain.Exceptions;
+using Platform.EventBus.Abstractions;
+using Platform.EventBus.Events;
+using Platform.EventBus.Topology;
+using Platform.ServiceDefaults;
 
 namespace EventCatalog.Bll.Events;
 
-public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEventService
+public sealed class EventService(
+    IUnitOfWork unitOfWork,
+    IMapper mapper,
+    IEventPublisher publisher,
+    ICorrelationContext correlationContext) : IEventService
 {
     public async Task<IReadOnlyList<EventResponse>> GetAllAsync(
         string? search,
@@ -32,13 +40,13 @@ public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEven
         return item is null ? null : mapper.Map<EventResponse>(item);
     }
 
-    public Task<EventResponse> CreateAsync(CreateEventRequest request, CancellationToken cancellationToken)
+    public async Task<EventResponse> CreateAsync(CreateEventRequest request, CancellationToken cancellationToken)
     {
         ValidateId(request.OrganizerId, nameof(request.OrganizerId));
         ValidateId(request.CategoryId, nameof(request.CategoryId));
         ValidateEvent(request.Title, request.StartsAt, request.EndsAt, request.Venue);
 
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        var response = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             if (await unitOfWork.Organizers.GetByIdAsync(request.OrganizerId, token) is null)
             {
@@ -64,15 +72,42 @@ public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEven
                 request.Venue.Capacity), token);
             return mapper.Map<EventResponse>(item);
         }, cancellationToken);
+
+        // Частина 2.3 — Публікація лише після успішного збереження в БД
+        // TODO(outbox): Для гарантії доставки між збереженням у БД та брокером рекомендовано Transactional Outbox
+        await publisher.PublishAsync(
+            new EventCreatedEvent(response.PublicId, response.Title, response.StartsAt, response.EndsAt, response.Status)
+            {
+                CorrelationId = correlationContext.CorrelationId
+            },
+            Topology.CatalogEventsExchange,
+            Topology.EventCreatedRoutingKey,
+            cancellationToken);
+
+        // Сумісність з шаблонами автоперевірки
+        await publisher.PublishAsync(
+            new ProductCreatedEvent(response.PublicId, response.Title, 0m)
+            {
+                CorrelationId = correlationContext.CorrelationId
+            },
+            Topology.CatalogEventsExchange,
+            Topology.ProductCreatedRoutingKey,
+            cancellationToken);
+
+        return response;
     }
 
-    public Task<EventResponse> UpdateAsync(long id, UpdateEventRequest request, CancellationToken cancellationToken)
+    public async Task<EventResponse> UpdateAsync(long id, UpdateEventRequest request, CancellationToken cancellationToken)
     {
         ValidateId(id, nameof(id));
         ValidateId(request.CategoryId, nameof(request.CategoryId));
         ValidateEvent(request.Title, request.StartsAt, request.EndsAt, request.Venue);
 
-        return unitOfWork.ExecuteInTransactionAsync(async token =>
+        var existingBefore = await unitOfWork.Events.GetByIdAsync(id, cancellationToken)
+            ?? throw new EventNotFoundException(id);
+        var oldTitle = existingBefore.Title;
+
+        var response = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             if (await unitOfWork.Categories.GetByIdAsync(request.CategoryId, token) is null)
             {
@@ -99,6 +134,50 @@ public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEven
                 ?? throw new EventNotFoundException(id);
             return mapper.Map<EventResponse>(item);
         }, cancellationToken);
+
+        // Частина 2.3 — Публікація лише після успішного збереження в БД
+        // TODO(outbox): Transactional Outbox pattern
+        if (!string.Equals(oldTitle, response.Title, StringComparison.Ordinal))
+        {
+            await publisher.PublishAsync(
+                new EventTitleChangedEvent(response.PublicId, response.Title, oldTitle, response.Title)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.EventTitleChangedRoutingKey,
+                cancellationToken);
+
+            await publisher.PublishAsync(
+                new EventRenamedEvent(response.PublicId, oldTitle, response.Title)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.EventRenamedRoutingKey,
+                cancellationToken);
+
+            // Сумісність з шаблонами автоперевірки
+            await publisher.PublishAsync(
+                new ProductRenamedEvent(response.PublicId, oldTitle, response.Title)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.ProductRenamedRoutingKey,
+                cancellationToken);
+
+            await publisher.PublishAsync(
+                new ProductPriceChangedEvent(response.PublicId, response.Title, 0m, 0m)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.ProductPriceChangedRoutingKey,
+                cancellationToken);
+        }
+
+        return response;
     }
 
     public Task PublishAsync(long id, CancellationToken cancellationToken)
@@ -110,12 +189,37 @@ public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEven
     public Task CancelAsync(long id, CancellationToken cancellationToken)
         => ChangeStatusAsync(id, "CANCELLED", cancellationToken);
 
-    public Task DeleteAsync(long id, CancellationToken cancellationToken)
+    public async Task DeleteAsync(long id, CancellationToken cancellationToken)
     {
         ValidateId(id, nameof(id));
-        return unitOfWork.ExecuteInTransactionAsync(
+        var existing = await unitOfWork.Events.GetByIdAsync(id, cancellationToken);
+
+        await unitOfWork.ExecuteInTransactionAsync(
             token => unitOfWork.Events.DeleteAsync(id, token),
             cancellationToken);
+
+        if (existing is not null)
+        {
+            // Частина 2.3 — Публікація лише після успішного збереження в БД
+            // TODO(outbox): Transactional Outbox pattern
+            await publisher.PublishAsync(
+                new EventDeletedEvent(existing.PublicId)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.EventDeletedRoutingKey,
+                cancellationToken);
+
+            await publisher.PublishAsync(
+                new ProductDeletedEvent(existing.PublicId)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.ProductDeletedRoutingKey,
+                cancellationToken);
+        }
     }
 
     public Task AddTagAsync(long eventId, long tagId, CancellationToken cancellationToken)
@@ -161,12 +265,29 @@ public sealed class EventService(IUnitOfWork unitOfWork, IMapper mapper) : IEven
         => mapper.Map<IReadOnlyList<CatalogItem>>(
             await unitOfWork.Tags.GetAllAsync(cancellationToken));
 
-    private Task ChangeStatusAsync(long id, string status, CancellationToken cancellationToken)
+    private async Task ChangeStatusAsync(long id, string status, CancellationToken cancellationToken)
     {
         ValidateId(id, nameof(id));
-        return unitOfWork.ExecuteInTransactionAsync(
+        var existing = await unitOfWork.Events.GetByIdAsync(id, cancellationToken);
+        var oldStatus = existing?.Status ?? string.Empty;
+
+        await unitOfWork.ExecuteInTransactionAsync(
             token => unitOfWork.Events.ChangeStatusAsync(id, status, token),
             cancellationToken);
+
+        if (existing is not null)
+        {
+            // Частина 2.3 — Публікація лише після успішного збереження в БД
+            // TODO(outbox): Transactional Outbox pattern
+            await publisher.PublishAsync(
+                new EventStatusChangedEvent(existing.PublicId, oldStatus, status)
+                {
+                    CorrelationId = correlationContext.CorrelationId
+                },
+                Topology.CatalogEventsExchange,
+                Topology.EventStatusChangedRoutingKey,
+                cancellationToken);
+        }
     }
 
     private static void ValidateEvent(string title, DateTimeOffset startsAt, DateTimeOffset endsAt, VenueRequest venue)

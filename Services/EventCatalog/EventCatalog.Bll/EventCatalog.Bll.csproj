@@ -9,6 +9,8 @@
   <ItemGroup>
     <ProjectReference Include="..\EventCatalog.Domain\EventCatalog.Domain.csproj" />
     <ProjectReference Include="..\EventCatalog.Dal\EventCatalog.Dal.csproj" />
+    <ProjectReference Include="..\..\..\Platform.EventBus\Platform.EventBus.csproj" />
+    <ProjectReference Include="..\..\..\Platform.ServiceDefaults\Platform.ServiceDefaults.csproj" />
   </ItemGroup>
 
   <ItemGroup>
