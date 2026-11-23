@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddSingleton<MongoDbContext>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IReviewQueries, ReviewQueries>();
+        services.AddScoped<IProcessedEventsRepository, MongoProcessedEventsRepository>();
         services.AddSingleton<ReviewDataSeeder>();
         services.AddHostedService<ReviewsStartupService>();
         return services;

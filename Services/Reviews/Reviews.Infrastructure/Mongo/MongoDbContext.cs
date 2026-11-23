@@ -16,6 +16,7 @@ public sealed class MongoDbContext
     private static bool _mappingsRegistered;
     public IMongoDatabase Database { get; }
     public IMongoCollection<Review> Reviews => Database.GetCollection<Review>("reviews");
+    public IMongoCollection<ProcessedEventDocument> ProcessedEvents => Database.GetCollection<ProcessedEventDocument>("processedEvents");
 
     public MongoDbContext(IOptions<MongoDbOptions> options)
     {

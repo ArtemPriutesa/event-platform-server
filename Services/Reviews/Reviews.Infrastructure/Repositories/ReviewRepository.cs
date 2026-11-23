@@ -38,4 +38,16 @@ public sealed class ReviewRepository(MongoDbContext context) : IReviewRepository
         if (!exists) throw new NotFoundException($"Review '{id}' was not found.");
         throw new ConflictException("The review has changed since it was read. Reload it and retry.");
     }
+
+    // Частина 3.4 — Оновлення назви товару/події в усіх відгуках (UpdateMany)
+    public async Task<long> UpdateEventTitleSnapshotAsync(string eventPublicId, string newTitle, CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<Review>.Filter.Eq(x => x.EventPublicId, eventPublicId);
+        var update = Builders<Review>.Update
+            .Set(x => x.EventTitleSnapshot, newTitle)
+            .Set(x => x.UpdatedAt, DateTime.UtcNow);
+
+        var result = await context.Reviews.UpdateManyAsync(filter, update, cancellationToken: cancellationToken);
+        return result.ModifiedCount;
+    }
 }

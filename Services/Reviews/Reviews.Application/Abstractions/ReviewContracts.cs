@@ -9,6 +9,7 @@ public interface IReviewRepository
     Task<Review?> GetByIdAsync(ObjectId id, CancellationToken cancellationToken);
     Task ReplaceAsync(Review review, long expectedVersion, CancellationToken cancellationToken);
     Task DeleteAsync(ObjectId id, long expectedVersion, CancellationToken cancellationToken);
+    Task<long> UpdateEventTitleSnapshotAsync(string eventPublicId, string newTitle, CancellationToken cancellationToken = default);
 }
 
 public interface IReviewQueries
