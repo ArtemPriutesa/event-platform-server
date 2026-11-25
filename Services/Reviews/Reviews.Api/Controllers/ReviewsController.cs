@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reviews.Application.Abstractions;
 using Reviews.Application.Reviews;
@@ -7,6 +8,7 @@ namespace Reviews.Api.Controllers;
 
 [ApiController]
 [Route("api/reviews")]
+[Authorize]
 public sealed class ReviewsController(ISender sender) : ControllerBase
 {
     [HttpGet]

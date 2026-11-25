@@ -25,14 +25,34 @@ var reviewsDatabase = mongo.AddDatabase("Reviews", "event_platform_payments");
 var redis = builder.AddRedis("redis")
     .WithDataVolume("event-platform-laba7-redis-data");
 
+// SQL Server for Auth.Api (IdentityDb)
+var sqlPassword = builder.AddParameter("sql-password", secret: true);
+var sqlServer = builder.AddSqlServer("sqlserver", password: sqlPassword)
+    .WithDataVolume("event-platform-identity-sql-data");
+var identityDatabase = sqlServer.AddDatabase("IdentityDb");
+
+var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
+
 // Частина 1.1 — RabbitMQ брокер із volume та Management Plugin (порт 15672)
 var rabbit = builder.AddRabbitMQ("messaging").WithDataVolume().WithManagementPlugin();
 
-// Criterion 12: WithHttpHealthCheck("/health") enables health status reporting in Aspire Dashboard
-// and ensures WaitFor waits for Healthy status rather than just running.
+var auth = builder.AddProject<Projects.Auth_Api>("auth-api")
+    .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
+    .WithReference(identityDatabase)
+    .WithReference(redis)
+    .WaitFor(redis)
+    .WaitFor(identityDatabase);
+
+var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
+    .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
+    .WithReference(redis)
+    .WaitFor(redis);
 
 var catalog = builder.AddProject<Projects.EventCatalog_Api>("catalog-api")
     .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
     .WithReference(eventCatalogDatabase)
     .WithReference(redis)
     .WithReference(rabbit)
@@ -41,8 +61,8 @@ var catalog = builder.AddProject<Projects.EventCatalog_Api>("catalog-api")
     .WaitFor(rabbit);
 
 var orders = builder.AddProject<Projects.Ticketing_Api>("orders-api")
-    .WithHttpEndpoint(port: 5003, name: "http")
     .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
     .WithReference(ticketingDatabase)
     .WithReference(redis)
     .WithReference(rabbit)
@@ -51,8 +71,8 @@ var orders = builder.AddProject<Projects.Ticketing_Api>("orders-api")
     .WaitFor(rabbit);
 
 var reviews = builder.AddProject<Projects.Reviews_Api>("reviews-api")
-    .WithHttpEndpoint(port: 5004, name: "http")
     .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
     .WithReference(reviewsDatabase)
     .WithReference(redis)
     .WithReference(rabbit)
@@ -61,24 +81,30 @@ var reviews = builder.AddProject<Projects.Reviews_Api>("reviews-api")
     .WaitFor(rabbit);
 
 var aggregator = builder.AddProject<Projects.Aggregator>("aggregator-api")
-    .WithHttpEndpoint(port: 5005, name: "http")
     .WithHttpHealthCheck("/health")
     .WithReference(orders)
+    .WithReference(catalog)
     .WithReference(reviews)
     .WithReference(redis)
     .WaitFor(redis)
     .WaitFor(orders)
+    .WaitFor(catalog)
     .WaitFor(reviews);
 
 builder.AddProject<Projects.ApiGateway>("api-gateway")
     .WithHttpEndpoint(port: 5000, name: "http")
     .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
+    .WithReference(auth)
+    .WithReference(payments)
     .WithReference(catalog)
     .WithReference(orders)
     .WithReference(reviews)
     .WithReference(aggregator)
     .WithReference(redis)
     .WaitFor(redis)
+    .WaitFor(auth)
+    .WaitFor(payments)
     .WaitFor(catalog)
     .WaitFor(orders)
     .WaitFor(reviews)

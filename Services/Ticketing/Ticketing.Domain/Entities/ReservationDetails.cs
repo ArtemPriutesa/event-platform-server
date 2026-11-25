@@ -24,4 +24,7 @@ public sealed class ReservationDetails : AuditableEntity
         ContactEmailSnapshot = contactEmail.Trim();
         Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
     }
+
+    public void UpdateNotes(string? notes)
+        => Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
 }

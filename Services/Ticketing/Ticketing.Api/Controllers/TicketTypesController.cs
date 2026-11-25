@@ -1,6 +1,7 @@
 using FluentValidation;
 using Ticketing.Bll.Contracts;
 using Ticketing.Bll.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Platform.ServiceDefaults.Caching;
 
@@ -8,6 +9,7 @@ namespace Ticketing.Api.Controllers;
 
 [ApiController]
 [Route("api/ticket-types")]
+[Authorize]
 public sealed class TicketTypesController(ITicketingService ticketingService, IHybridCache cache) : ControllerBase
 {
     [HttpGet]

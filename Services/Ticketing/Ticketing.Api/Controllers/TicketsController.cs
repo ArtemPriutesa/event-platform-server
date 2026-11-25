@@ -1,10 +1,12 @@
 using Ticketing.Bll.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Ticketing.Api.Controllers;
 
 [ApiController]
 [Route("api/tickets")]
+[Authorize]
 public sealed class TicketsController(ITicketingService ticketingService) : ControllerBase
 {
     [HttpPost("{publicId:guid}/use")]

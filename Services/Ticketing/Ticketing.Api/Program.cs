@@ -1,8 +1,13 @@
 using AutoMapper;
 using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.IdentityModel.Tokens;
 using Serilog;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 using Serilog.Context;
 using Serilog.Events;
 using Ticketing.Api.Extensions;
@@ -39,6 +44,32 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<TicketingExceptionHandler>();
+
+var jwtSection = builder.Configuration.GetSection("JwtSettings");
+var jwtIssuer = jwtSection["Issuer"] ?? "EventPlatform.Auth";
+var jwtAudience = jwtSection["Audience"] ?? "EventPlatform.Api";
+var jwtSecretKey = jwtSection["SecretKey"]
+    ?? throw new InvalidOperationException("JwtSettings:SecretKey is not configured for Ticketing.Api.");
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = JwtRegisteredClaimNames.UniqueName,
+            RoleClaimType = ClaimTypes.Role
+        };
+    });
+builder.Services.AddAuthorization();
 
 // Criterion 6 & 7: Register OrdersMetrics as Singleton
 builder.Services.AddSingleton<OrdersMetrics>();
@@ -106,6 +137,9 @@ using (var scope = app.Services.CreateScope())
         await TicketingDbInitializer.SeedAsync(context);
     }
 }
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapGrpcService<TicketingGrpcService>();

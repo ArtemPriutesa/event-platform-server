@@ -1,4 +1,5 @@
 using EventCatalog.Bll.Events;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Platform.ServiceDefaults.Caching;
 
@@ -6,6 +7,7 @@ namespace EventCatalog.Api.Controllers;
 
 [ApiController]
 [Route("api/events")]
+[Authorize]
 public sealed class EventsController(IEventService eventService, IHybridCache cache) : ControllerBase
 {
     [HttpGet]

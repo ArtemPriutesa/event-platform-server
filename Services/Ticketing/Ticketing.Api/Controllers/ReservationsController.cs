@@ -1,16 +1,50 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using FluentValidation;
-using Ticketing.Bll.Contracts;
-using Ticketing.Bll.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Platform.ServiceDefaults.Caching;
 using Ticketing.Api.Metrics;
+using Ticketing.Bll.Contracts;
+using Ticketing.Bll.Services;
+using Ticketing.Dal.Persistence;
 
 namespace Ticketing.Api.Controllers;
 
 [ApiController]
 [Route("api/reservations")]
-public sealed class ReservationsController(ITicketingService ticketingService, IHybridCache cache, OrdersMetrics metrics) : ControllerBase
+[Route("api/orders")]
+[Authorize]
+public sealed class ReservationsController(
+    ITicketingService ticketingService,
+    TicketingDbContext dbContext,
+    IHybridCache cache,
+    OrdersMetrics metrics) : ControllerBase
 {
+    [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    {
+        var query = dbContext.Reservations
+            .AsNoTracking()
+            .OrderByDescending(r => r.Id);
+
+        if (!IsElevatedUser() && TryGetCurrentUserGuid(out var userGuid))
+        {
+            var own = await query
+                .Where(r => r.UserPublicId == userGuid)
+                .Select(r => new { r.Id, r.PublicId, r.UserPublicId, r.Status, r.ExpiresAt })
+                .ToListAsync(cancellationToken);
+            return Ok(own);
+        }
+
+        var all = await query
+            .Select(r => new { r.Id, r.PublicId, r.UserPublicId, r.Status, r.ExpiresAt })
+            .ToListAsync(cancellationToken);
+        return Ok(all);
+    }
+
     [HttpPost]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -25,7 +59,18 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
         var success = false;
         try
         {
-            var validation = await validator.ValidateAsync(request, cancellationToken);
+            var effectiveRequest = request;
+            if (!IsElevatedUser() && TryGetCurrentUserGuid(out var userGuid))
+            {
+                effectiveRequest = new CreateReservationRequest
+                {
+                    UserPublicId = userGuid,
+                    Contact = request.Contact,
+                    Items = request.Items
+                };
+            }
+
+            var validation = await validator.ValidateAsync(effectiveRequest, cancellationToken);
             if (!validation.IsValid)
             {
                 var errors = validation.Errors
@@ -34,7 +79,7 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
                 return ValidationProblem(new ValidationProblemDetails(errors));
             }
 
-            var created = await ticketingService.CreateReservationAsync(request, cancellationToken);
+            var created = await ticketingService.CreateReservationAsync(effectiveRequest, cancellationToken);
             await InvalidateProductsAsync(created.Items.Select(item => item.TicketTypeId), "reservation created", cancellationToken);
             metrics.RecordOrderCreated(created.Status.ToString());
             success = true;
@@ -49,6 +94,7 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
 
     [HttpGet("{id:long}")]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReservationResponse>> GetById(long id, CancellationToken cancellationToken)
     {
@@ -57,6 +103,11 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
         try
         {
             var result = await ticketingService.GetReservationAsync(id, cancellationToken);
+            if (!CanAccessReservation(result.UserPublicId))
+            {
+                return Forbid();
+            }
+
             success = true;
             return Ok(result);
         }
@@ -69,20 +120,84 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
 
     [HttpGet("{id:long}/explicit")]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReservationResponse>> GetExplicit(long id, CancellationToken cancellationToken)
-        => Ok(await ticketingService.GetReservationExplicitAsync(id, cancellationToken));
+    {
+        var result = await ticketingService.GetReservationExplicitAsync(id, cancellationToken);
+        return CanAccessReservation(result.UserPublicId) ? Ok(result) : Forbid();
+    }
 
     [HttpGet("{id:long}/ticket-types")]
     [ProducesResponseType<IReadOnlyList<TicketTypeResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<TicketTypeResponse>>> GetTicketTypes(
         long id,
         CancellationToken cancellationToken)
-        => Ok(await ticketingService.GetReservationTicketTypesAsync(id, cancellationToken));
+    {
+        var reservation = await ticketingService.GetReservationAsync(id, cancellationToken);
+        if (!CanAccessReservation(reservation.UserPublicId))
+        {
+            return Forbid();
+        }
+
+        return Ok(await ticketingService.GetReservationTicketTypesAsync(id, cancellationToken));
+    }
+
+    [HttpPut("{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(
+        long id,
+        UpdateReservationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var entity = await dbContext.Reservations
+            .Include(r => r.Details)
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+        if (entity is null)
+        {
+            return NotFound();
+        }
+
+        if (!CanAccessReservation(entity.UserPublicId))
+        {
+            return Forbid();
+        }
+
+        if (entity.Details is not null && !string.IsNullOrWhiteSpace(request.Note))
+        {
+            entity.Details.UpdateNotes(request.Note);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return Ok(new { entity.Id, entity.PublicId, entity.Status });
+    }
+
+    [HttpDelete("{id:long}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)
+    {
+        var entity = await dbContext.Reservations.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+        if (entity is null)
+        {
+            return NotFound();
+        }
+
+        dbContext.Reservations.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
 
     [HttpPost("{id:long}/confirm")]
+    [HttpPost("{id:long}/approve")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Confirm(long id, CancellationToken cancellationToken)
@@ -92,6 +207,11 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
         try
         {
             var reservation = await ticketingService.GetReservationAsync(id, cancellationToken);
+            if (!CanAccessReservation(reservation.UserPublicId))
+            {
+                return Forbid();
+            }
+
             await ticketingService.ConfirmReservationAsync(id, cancellationToken);
             await InvalidateProductsAsync(reservation.Items.Select(item => item.TicketTypeId), "reservation confirmed", cancellationToken);
             metrics.RecordOrderConfirmed("Confirmed");
@@ -107,6 +227,7 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
 
     [HttpPost("{id:long}/cancel")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Cancel(long id, CancellationToken cancellationToken)
@@ -116,6 +237,11 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
         try
         {
             var reservation = await ticketingService.GetReservationAsync(id, cancellationToken);
+            if (!CanAccessReservation(reservation.UserPublicId))
+            {
+                return Forbid();
+            }
+
             await ticketingService.CancelReservationAsync(id, cancellationToken);
             await InvalidateProductsAsync(reservation.Items.Select(item => item.TicketTypeId), "reservation cancelled", cancellationToken);
             metrics.RecordOrderCancelled("UserCancelled");
@@ -129,9 +255,38 @@ public sealed class ReservationsController(ITicketingService ticketingService, I
         }
     }
 
+    private bool CanAccessReservation(Guid ownerPublicId)
+    {
+        if (IsElevatedUser())
+        {
+            return true;
+        }
+
+        // Service-to-service tokens (client_credentials) have no 'sub' claim.
+        if (!TryGetCurrentUserGuid(out var currentUserGuid))
+        {
+            return string.IsNullOrWhiteSpace(User.FindFirstValue(JwtRegisteredClaimNames.Sub));
+        }
+
+        return currentUserGuid == ownerPublicId;
+    }
+
+    private bool IsElevatedUser()
+        => User.IsInRole("Admin") || User.IsInRole("Manager")
+            || User.IsInRole("admin") || User.IsInRole("manager");
+
+    private bool TryGetCurrentUserGuid(out Guid userGuid)
+    {
+        var sub = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(sub, out userGuid);
+    }
+
     private async Task InvalidateProductsAsync(IEnumerable<long> ticketTypeIds, string reason, CancellationToken cancellationToken)
     {
         foreach (var id in ticketTypeIds.Distinct())
             await cache.RemoveAsync($"catalog:product:{id}", reason, cancellationToken);
     }
 }
+
+public sealed record UpdateReservationRequest(string? Note);
