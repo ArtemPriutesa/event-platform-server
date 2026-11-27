@@ -82,8 +82,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
     // Create isolated EF store schemas and seed the IdentityServer resources.
     using var scope = app.Services.CreateScope();
-    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-    await SeedData.SeedAsync(scope.ServiceProvider, app.Configuration, logger);
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("IdentityServer.Seed");
+    await Platform.IdentityServer.SeedData.SeedAsync(scope.ServiceProvider, app.Configuration, logger);
     logger.LogInformation("IdentityServer seed completed");
 }
 
