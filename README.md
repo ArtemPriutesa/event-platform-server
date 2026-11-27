@@ -1,6 +1,6 @@
 # Event Platform
 
-Мікросервісна платформа для організаторів подій і відвідувачів. Event Catalog керує подіями, Ticketing — квитками й бронюваннями, Reviews — відгуками. Payments, Notifications і Discussions описані як цільові контексти, але їх окремі API поки не реалізовані.
+Мікросервісна платформа для організаторів подій і відвідувачів. Event Catalog керує подіями, Ticketing — квитками й бронюваннями, Reviews — відгуками, Auth та IdentityServer — ідентифікацією. Payments надає демонстраційний API; Notifications і Discussions описані як цільові контексти, але їх API ще не реалізовані.
 
 ## Зміст
 
@@ -21,7 +21,9 @@
 | Event Catalog | `Organizer`, `Category`, `Event` із `EventVenue` та `EventTag` | PostgreSQL; Domain, BLL, DAL, API; DAL використовує ADO.NET/Dapper, спільну сесію й Unit of Work |
 | Ticketing | `TicketType`, `Reservation` із `ReservationDetails` і `ReservationItems`, `Ticket` | PostgreSQL; тришаровий ASP.NET Core та EF Core Code First |
 | Reviews | `Review` із вкладеними автором, коментарями й фото | MongoDB; Api, Application, Domain, Infrastructure, MediatR |
-| Цільові контексти | `Payment`, `Notification`, `Discussion` | Описані в моделі предметної області; реалізацій цих API немає |
+| Payments | `Payment` | Demo ASP.NET Core API; endpoints захищені permission scopes; власного сховища ще немає |
+| Auth / Identity | `ApplicationUser`, ролі та refresh-токени | ASP.NET Identity у SQL Server, окремі Auth API та Duende IdentityServer з EF configuration і grants stores |
+| Інші цільові контексти | `Notification`, `Discussion` | Описані в моделі предметної області; окремі API ще не реалізовані |
 
 Кожна база має одного власника даних. Спільних таблиць і SQL foreign keys між базами немає. UUID `PublicId` є міжсервісним ідентифікатором, а не зовнішнім ключем БД. Для інтеграційних подій потрібні ідемпотентні обробники; transactional outbox рекомендований для надійної доставки, але брокер повідомлень у рішенні не налаштований.
 
@@ -46,9 +48,15 @@ SQL-таблиці використовують локальні `BIGINT GENERAT
 ```powershell
 $postgresPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $mongoPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$sqlPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$jwtSecret = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$keycloakAdminPassword = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 dotnet user-secrets set Parameters:postgres-password $postgresPassword --project Platform.AppHost\Platform.AppHost.csproj
 dotnet user-secrets set Parameters:mongo-password $mongoPassword --project Platform.AppHost\Platform.AppHost.csproj
-Remove-Variable postgresPassword, mongoPassword
+dotnet user-secrets set Parameters:sql-password $sqlPassword --project Platform.AppHost\Platform.AppHost.csproj
+dotnet user-secrets set Parameters:jwt-secret $jwtSecret --project Platform.AppHost\Platform.AppHost.csproj
+dotnet user-secrets set Parameters:keycloak-admin-password $keycloakAdminPassword --project Platform.AppHost\Platform.AppHost.csproj
+Remove-Variable postgresPassword, mongoPassword, sqlPassword, jwtSecret, keycloakAdminPassword
 ```
 
 Потім із кореня репозиторію запустіть:
@@ -57,7 +65,7 @@ Remove-Variable postgresPassword, mongoPassword
 dotnet run --project Platform.AppHost\Platform.AppHost.csproj --launch-profile http
 ```
 
-Aspire AppHost створює PostgreSQL, MongoDB і Redis з постійними volumes, передає connection strings API та очікує готовності ресурсів. Для Лабораторної №6 використовуються volumes `event-platform-laba6-postgres-data`, `event-platform-laba6-mongo-data` і `event-platform-laba6-redis-data`; volumes попередніх лабораторних не змінюються. Паролі стабільно зберігаються в user secrets AppHost; не змінюйте їх, доки використовуються відповідні volumes. Ticketing застосовує EF Core міграції при запуску. Для Event Catalog треба окремо застосувати SQL-скрипти з розділу [ініціалізації баз](#ініціалізація-баз-даних). URL API, журнали та фактичні порти доступні в Aspire Dashboard.
+Aspire AppHost створює PostgreSQL, MongoDB, Redis і SQL Server з постійними volumes; SQL Server містить окремі `IdentityDb`, `IdentityServerConfigurationDb` і `IdentityServerGrantsDb`. Keycloak у Aspire використовує базу `keycloak` у PostgreSQL і імпортує realm з `infra/keycloak/realm`. IdentityServer доступний через Gateway за шляхом `/identity`. Паролі ресурсів та спільний ключ підпису JWT зберігаються в user secrets AppHost. Ticketing та Auth застосовують EF Core міграції, а IdentityServer в Development створює ізольовані схеми конфігураційного й операційного store. Для Event Catalog треба окремо застосувати SQL-скрипти з розділу [ініціалізації баз](#ініціалізація-баз-даних). URL API, журнали та фактичні порти доступні в Aspire Dashboard.
 
 ## Ініціалізація баз даних
 
@@ -348,5 +356,14 @@ Aggregator паралельно отримує каталог і відгуки 
   - Тимчасові помилки (БД, мережа): лічильник `x-retry-count` збільшується, публікується копія, а оригінал підтверджується (`BasicAckAsync`).
   - Після 3 невдалих спроб (`MaxRetries = 3`): `BasicNackAsync(requeue: false)` перенаправляє повідомлення через DLX до DLQ.
   - Усі спроби та переходи логуються зі структурованим контекстом (`EventId`, `RoutingKey`, `CorrelationId`, `RetryCount`).
+
+## Лабораторна №9: Ідентифікація та авторизація
+
+- `Services/Auth/Auth.Api/` надає ASP.NET Identity, окрему SQL Server базу `IdentityDb`, реєстрацію, вхід, підтвердження email, відновлення пароля та ротацію refresh-токенів (7 днів у HttpOnly cookie). JWT містить ролі й окремі `scope` claims.
+- `Platform.IdentityServer/` використовує базу користувачів Auth та окремі бази `IdentityServerConfigurationDb` і `IdentityServerGrantsDb` для EF Configuration і Persisted Grant stores. Налаштовані OIDC ресурси, scopes, клієнти Postman, Swagger PKCE та service-to-service Client Credentials. Сервіс включений в Aspire і доступний через Gateway під `/identity`; його HMAC підпис перевіряють API та Gateway тим самим секретним ключем.
+- Gateway перевіряє issuer, audience, підпис і строк дії JWT, захищає маршрути сервісів та проксить IdentityServer/Auth API.
+- Payments застосовує окремі permission policies `payments.read`, `payments.process` і `payments.refund`; роль Admin має доступ до всіх трьох, звичайний користувач — лише до читання.
+- `infra/keycloak/` містить імпортований realm, ролі, scopes, web/service clients та тестових користувачів. Він автоматично запускається через Aspire; для окремого запуску скопіюйте `.env.example` у `.env`, задайте випадкові паролі та підніміть через `docker compose --env-file .env up -d`. Demo-користувачі `demo-user` і `demo-admin` мають пароль `ChangeMe123!`, який треба змінити при першому вході.
+- Pulumi-проєкт у `infra/keycloak/` створює Docker network, постійний volume PostgreSQL та Keycloak контейнер і монтує конфігурацію realm. Запустіть `npm install`, `pulumi stack init dev`, задайте секрети `databasePassword` і `adminPassword` через `pulumi config set --secret`, потім виконайте `pulumi up`.
 
 
