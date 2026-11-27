@@ -75,14 +75,14 @@ public static class Extensions
         {
             Predicate = check => check.Tags.Contains("live"),
             ResponseWriter = WriteDetailedJson
-        });
+        }).AllowAnonymous();
 
         // Readiness: external dependencies ready
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = WriteDetailedJson
-        });
+        }).AllowAnonymous();
 
         // General /health endpoint (ready checks + all)
         app.MapHealthChecks("/health", new HealthCheckOptions
