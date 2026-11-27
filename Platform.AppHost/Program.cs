@@ -12,6 +12,7 @@ var postgres = builder.AddPostgres("postgres", password: postgresPassword)
     .WithDataVolume("event-platform-laba7-postgres-data");
 var eventCatalogDatabase = postgres.AddDatabase("EventCatalog", "event_catalog");
 var ticketingDatabase = postgres.AddDatabase("Ticketing", "ticketing");
+var keycloakDatabase = postgres.AddDatabase("Keycloak", "keycloak");
 
 const string mongoPasswordName = "mongo-password";
 var mongoPasswordValue = builder.Configuration[$"Parameters:{mongoPasswordName}"];
@@ -30,8 +31,26 @@ var sqlPassword = builder.AddParameter("sql-password", secret: true);
 var sqlServer = builder.AddSqlServer("sqlserver", password: sqlPassword)
     .WithDataVolume("event-platform-identity-sql-data");
 var identityDatabase = sqlServer.AddDatabase("IdentityDb");
+var identityServerConfigurationDatabase = sqlServer.AddDatabase("IdentityServerConfigurationDb");
+var identityServerGrantsDatabase = sqlServer.AddDatabase("IdentityServerGrantsDb");
 
 var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
+var keycloakAdminPassword = builder.AddParameter("keycloak-admin-password", secret: true);
+
+var keycloakRealmPath = Path.GetFullPath(Path.Combine(
+    builder.Environment.ContentRootPath, "..", "infra", "keycloak", "realm"));
+builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.2")
+    .WithArgs("start-dev", "--import-realm")
+    .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
+    .WithEnvironment("KC_DB", "postgres")
+    .WithEnvironment("KC_DB_URL", "jdbc:postgresql://postgres:5432/keycloak")
+    .WithEnvironment("KC_DB_USERNAME", "postgres")
+    .WithEnvironment("KC_DB_PASSWORD", postgresPassword)
+    .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+    .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", keycloakAdminPassword)
+    .WithBindMount(keycloakRealmPath, "/opt/keycloak/data/import", isReadOnly: true)
+    .WithReference(keycloakDatabase)
+    .WaitFor(postgres);
 
 // Частина 1.1 — RabbitMQ брокер із volume та Management Plugin (порт 15672)
 var rabbit = builder.AddRabbitMQ("messaging").WithDataVolume().WithManagementPlugin();
@@ -43,6 +62,18 @@ var auth = builder.AddProject<Projects.Auth_Api>("auth-api")
     .WithReference(redis)
     .WaitFor(redis)
     .WaitFor(identityDatabase);
+
+var identityServer = builder.AddProject<Projects.IdentityServer>("identity-server")
+    .WithHttpHealthCheck("/health")
+    .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
+    .WithEnvironment("JwtSettings__Issuer", "EventPlatform.Auth")
+    .WithEnvironment("JwtSettings__Audience", "EventPlatform.Api")
+    .WithReference(identityDatabase)
+    .WithReference(identityServerConfigurationDatabase)
+    .WithReference(identityServerGrantsDatabase)
+    .WaitFor(identityDatabase)
+    .WaitFor(identityServerConfigurationDatabase)
+    .WaitFor(identityServerGrantsDatabase);
 
 var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
     .WithHttpHealthCheck("/health")
@@ -96,6 +127,7 @@ builder.AddProject<Projects.ApiGateway>("api-gateway")
     .WithHttpHealthCheck("/health")
     .WithEnvironment("JwtSettings__SecretKey", jwtSecret)
     .WithReference(auth)
+    .WithReference(identityServer)
     .WithReference(payments)
     .WithReference(catalog)
     .WithReference(orders)
@@ -104,6 +136,7 @@ builder.AddProject<Projects.ApiGateway>("api-gateway")
     .WithReference(redis)
     .WaitFor(redis)
     .WaitFor(auth)
+    .WaitFor(identityServer)
     .WaitFor(payments)
     .WaitFor(catalog)
     .WaitFor(orders)

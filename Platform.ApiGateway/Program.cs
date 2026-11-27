@@ -49,6 +49,15 @@ builder.Services.AddReverseProxy()
     [
         new RouteConfig
         {
+            RouteId = "identity-server",
+            ClusterId = "identity-server",
+            Order = -30,
+            AuthorizationPolicy = "Anonymous",
+            Match = new RouteMatch { Path = "/identity/{**catch-all}" },
+            Transforms = [new Dictionary<string, string> { ["PathRemovePrefix"] = "/identity" }]
+        },
+        new RouteConfig
+        {
             RouteId = "auth-public",
             ClusterId = "auth-api",
             Order = -20,
@@ -127,6 +136,7 @@ builder.Services.AddReverseProxy()
     ],
     [
         new ClusterConfig { ClusterId = "auth-api", Destinations = new Dictionary<string, DestinationConfig> { ["auth"] = new() { Address = "https+http://auth-api" } } },
+        new ClusterConfig { ClusterId = "identity-server", Destinations = new Dictionary<string, DestinationConfig> { ["identity"] = new() { Address = "https+http://identity-server" } } },
         new ClusterConfig { ClusterId = "payments-api", Destinations = new Dictionary<string, DestinationConfig> { ["payments"] = new() { Address = "https+http://payments-api" } } },
         new ClusterConfig { ClusterId = "catalog-api", Destinations = new Dictionary<string, DestinationConfig> { ["catalog"] = new() { Address = "https+http://catalog-api" } } },
         new ClusterConfig { ClusterId = "orders-api", Destinations = new Dictionary<string, DestinationConfig> { ["orders"] = new() { Address = "https+http://orders-api" } } },

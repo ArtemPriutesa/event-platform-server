@@ -24,6 +24,7 @@
     <ProjectReference Include="..\Services\Ticketing\Ticketing.Api\Ticketing.Api.csproj" />
     <ProjectReference Include="..\Services\Reviews\Reviews.Api\Reviews.Api.csproj" />
     <ProjectReference Include="..\Services\Auth\Auth.Api\Auth.Api.csproj" />
+    <ProjectReference Include="..\Platform.IdentityServer\IdentityServer.csproj" />
     <ProjectReference Include="..\Services\Payments\Payments.Api\Payments.Api.csproj" />
     <ProjectReference Include="..\Platform.ApiGateway\ApiGateway.csproj" />
     <ProjectReference Include="..\Platform.Aggregator\Aggregator.csproj" />
