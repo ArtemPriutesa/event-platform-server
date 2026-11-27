@@ -1,0 +1,9 @@
+{
+  "name": "event-platform-keycloak",
+  "private": true,
+  "devDependencies": {
+    "@pulumi/pulumi": "^3.150.0",
+    "@pulumi/docker": "^4.6.2",
+    "typescript": "^5.7.2"
+  }
+}

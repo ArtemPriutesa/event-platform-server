@@ -1,0 +1,125 @@
+{
+  "realm": "event-platform",
+  "enabled": true,
+  "displayName": "Event Platform (development)",
+  "roles": {
+    "realm": [
+      { "name": "User", "description": "Standard platform user" },
+      { "name": "Admin", "description": "Platform administrator" }
+    ],
+    "client": {
+      "orders-api": [ { "name": "orders.read" }, { "name": "orders.write" } ],
+      "products-api": [ { "name": "products.read" }, { "name": "products.write" } ],
+      "reviews-api": [ { "name": "reviews.read" }, { "name": "reviews.write" } ],
+      "payments-api": [ { "name": "payments.read" }, { "name": "payments.process" }, { "name": "payments.refund" } ]
+    }
+  },
+  "clientScopes": [
+    { "name": "orders.read", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "orders.write", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "products.read", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "products.write", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "reviews.read", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "reviews.write", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "payments.read", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "payments.process", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    { "name": "payments.refund", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } }
+  ],
+  "clients": [
+    {
+      "clientId": "event-platform-web",
+      "name": "Event Platform Web",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3000/*", "http://localhost:5000/*"],
+      "webOrigins": ["http://localhost:3000", "http://localhost:5000"],
+      "defaultClientScopes": ["web-origins", "acr", "profile", "email", "roles", "orders.read", "products.read"]
+    },
+    {
+      "clientId": "aggregator-service",
+      "name": "Aggregator service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "local-dev-aggregator-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "defaultClientScopes": ["orders.read", "products.read"]
+    },
+    {
+      "clientId": "orders-api",
+      "name": "Orders API resource server",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-dev-orders-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "authorizationServicesEnabled": true,
+      "defaultClientScopes": ["orders.read"]
+    },
+    {
+      "clientId": "products-api",
+      "name": "Products API resource server",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-dev-products-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "authorizationServicesEnabled": true,
+      "defaultClientScopes": ["products.read"]
+    },
+    {
+      "clientId": "payments-service",
+      "name": "Payments service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "local-dev-payments-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "defaultClientScopes": ["payments.read"]
+    },
+    {
+      "clientId": "payments-api",
+      "name": "Payments API resource server",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-dev-payments-api-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "authorizationServicesEnabled": true,
+      "defaultClientScopes": ["payments.read"]
+    },
+    {
+      "clientId": "reviews-api",
+      "name": "Reviews API resource server",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-dev-reviews-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "authorizationServicesEnabled": true,
+      "defaultClientScopes": ["reviews.read"]
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-user@example.test",
+      "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
+      "realmRoles": ["User"]
+    },
+    {
+      "username": "demo-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-admin@example.test",
+      "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
+      "realmRoles": ["Admin", "User"]
+    }
+  ]
+}
