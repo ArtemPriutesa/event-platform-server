@@ -43,7 +43,7 @@ SQL-таблиці використовують локальні `BIGINT GENERAT
 
 ## Швидкий запуск
 
-Потрібні .NET SDK 9 або новіший і Docker Desktop із запущеним Docker Engine. Перед першим запуском згенеруйте паролі та збережіть їх у user secrets AppHost (виконати один раз):
+Потрібні .NET SDK 10 і Docker Desktop із запущеним Docker Engine. Перед першим запуском згенеруйте паролі та збережіть їх у user secrets AppHost (виконати один раз):
 
 ```powershell
 $postgresPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
