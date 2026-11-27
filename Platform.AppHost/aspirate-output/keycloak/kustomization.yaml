@@ -1,0 +1,26 @@
+resources:
+- deployment.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+- name: keycloak-env
+  literals:
+    - KC_DB=postgres
+    - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
+    - KC_DB_USERNAME=postgres
+    - KC_DB_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+    - KC_BOOTSTRAP_ADMIN_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - ConnectionStrings__KeycloakDb=Host=postgres;Port=5432;Username=postgres;Password=REPLACE_WITH_LOCAL_VALUE;Database=keycloak
+    - KEYCLOAKDB_HOST=postgres
+    - KEYCLOAKDB_PORT=5432
+    - KEYCLOAKDB_USERNAME=postgres
+    - KEYCLOAKDB_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - KEYCLOAKDB_URI=postgresql://postgres:REPLACE_WITH_POSTGRES_PASSWORD@postgres:5432/keycloak
+    - KEYCLOAKDB_JDBCCONNECTIONSTRING=jdbc:postgresql://postgres:5432/keycloak
+    - KEYCLOAKDB_DATABASENAME=keycloak
+    - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
+    - OTEL_SERVICE_NAME=keycloak

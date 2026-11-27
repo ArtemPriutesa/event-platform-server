@@ -1,0 +1,19 @@
+resources:
+- postgres
+- mongo
+- redis
+- sqlserver
+- keycloak
+- messaging
+- auth-api
+- identity-server
+- payments-api
+- catalog-api
+- orders-api
+- reviews-api
+- aggregator-api
+- api-gateway
+- dashboard.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true

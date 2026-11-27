@@ -1,0 +1,13 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-server
+spec:
+  type: ClusterIP
+  selector:
+    app: identity-server
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080

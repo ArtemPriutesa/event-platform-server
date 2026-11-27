@@ -1,0 +1,43 @@
+resources:
+- deployment.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+- name: identity-server-env
+  literals:
+    - OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY=in_memory
+    - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+    - HTTP_PORTS=8080
+    - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
+    - JwtSettings__Issuer=EventPlatform.Auth
+    - JwtSettings__Audience=EventPlatform.Api
+    - ConnectionStrings__IdentityDb=Server=sqlserver,1433;User ID=sa;Password=REPLACE_WITH_LOCAL_VALUE;TrustServerCertificate=true;Initial Catalog=IdentityDb
+    - IDENTITYDB_HOST=sqlserver
+    - IDENTITYDB_PORT=1433
+    - IDENTITYDB_USERNAME=sa
+    - IDENTITYDB_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - IDENTITYDB_URI=mssql://sa:REPLACE_WITH_LOCAL_VALUE@sqlserver:1433/IdentityDb
+    - IDENTITYDB_JDBCCONNECTIONSTRING=jdbc:sqlserver://sqlserver:1433;databaseName=IdentityDb;trustServerCertificate=true
+    - IDENTITYDB_DATABASENAME=IdentityDb
+    - ConnectionStrings__IdentityServerConfigurationDb=Server=sqlserver,1433;User ID=sa;Password=REPLACE_WITH_LOCAL_VALUE;TrustServerCertificate=true;Initial Catalog=IdentityServerConfigurationDb
+    - IDENTITYSERVERCONFIGURATIONDB_HOST=sqlserver
+    - IDENTITYSERVERCONFIGURATIONDB_PORT=1433
+    - IDENTITYSERVERCONFIGURATIONDB_USERNAME=sa
+    - IDENTITYSERVERCONFIGURATIONDB_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - IDENTITYSERVERCONFIGURATIONDB_URI=mssql://sa:REPLACE_WITH_LOCAL_VALUE@sqlserver:1433/IdentityServerConfigurationDb
+    - IDENTITYSERVERCONFIGURATIONDB_JDBCCONNECTIONSTRING=jdbc:sqlserver://sqlserver:1433;databaseName=IdentityServerConfigurationDb;trustServerCertificate=true
+    - IDENTITYSERVERCONFIGURATIONDB_DATABASENAME=IdentityServerConfigurationDb
+    - ConnectionStrings__IdentityServerGrantsDb=Server=sqlserver,1433;User ID=sa;Password=REPLACE_WITH_LOCAL_VALUE;TrustServerCertificate=true;Initial Catalog=IdentityServerGrantsDb
+    - IDENTITYSERVERGRANTSDB_HOST=sqlserver
+    - IDENTITYSERVERGRANTSDB_PORT=1433
+    - IDENTITYSERVERGRANTSDB_USERNAME=sa
+    - IDENTITYSERVERGRANTSDB_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - IDENTITYSERVERGRANTSDB_URI=mssql://sa:REPLACE_WITH_LOCAL_VALUE@sqlserver:1433/IdentityServerGrantsDb
+    - IDENTITYSERVERGRANTSDB_JDBCCONNECTIONSTRING=jdbc:sqlserver://sqlserver:1433;databaseName=IdentityServerGrantsDb;trustServerCertificate=true
+    - IDENTITYSERVERGRANTSDB_DATABASENAME=IdentityServerGrantsDb
+    - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
+    - OTEL_SERVICE_NAME=identity-server
+    - ASPNETCORE_URLS=http://+:8080;

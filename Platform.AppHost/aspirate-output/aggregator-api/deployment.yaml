@@ -1,0 +1,31 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aggregator-api
+  labels:
+    app: aggregator-api
+spec:
+  minReadySeconds: 60
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aggregator-api
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: aggregator-api
+    spec:
+      containers:
+      - name: aggregator-api
+        image: localhost:5000/aggregator-api:v1
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: aggregator-api-env
+      terminationGracePeriodSeconds: 180

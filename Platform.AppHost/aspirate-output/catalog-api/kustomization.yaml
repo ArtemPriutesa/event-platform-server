@@ -1,0 +1,36 @@
+resources:
+- deployment.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+- name: catalog-api-env
+  literals:
+    - OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY=in_memory
+    - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+    - HTTP_PORTS=8080
+    - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
+    - ConnectionStrings__EventCatalog=Host=postgres;Port=5432;Username=postgres;Password=REPLACE_WITH_LOCAL_VALUE;Database=event_catalog
+    - EVENTCATALOG_HOST=postgres
+    - EVENTCATALOG_PORT=5432
+    - EVENTCATALOG_USERNAME=postgres
+    - EVENTCATALOG_PASSWORD=REPLACE_WITH_LOCAL_VALUE
+    - EVENTCATALOG_URI=postgresql://postgres:REPLACE_WITH_POSTGRES_PASSWORD@postgres:5432/event_catalog
+    - EVENTCATALOG_JDBCCONNECTIONSTRING=jdbc:postgresql://postgres:5432/event_catalog
+    - EVENTCATALOG_DATABASENAME=event_catalog
+    - ConnectionStrings__redis=redis:6379,password=REPLACE_WITH_REDIS_PASSWORD
+    - REDIS_HOST=redis
+    - REDIS_PORT=6379
+    - REDIS_PASSWORD=REPLACE_WITH_REDIS_PASSWORD
+    - REDIS_URI=http://:REPLACE_WITH_REDIS_PASSWORD@redis:6379
+    - ConnectionStrings__messaging=amqp://guest:REPLACE_WITH_RABBITMQ_PASSWORD@messaging:5672
+    - MESSAGING_HOST=messaging
+    - MESSAGING_PORT=5672
+    - MESSAGING_USERNAME=guest
+    - MESSAGING_PASSWORD=REPLACE_WITH_RABBITMQ_PASSWORD
+    - MESSAGING_URI=amqp://guest:REPLACE_WITH_RABBITMQ_PASSWORD@messaging:5672
+    - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
+    - OTEL_SERVICE_NAME=catalog-api
+    - ASPNETCORE_URLS=http://+:8080;

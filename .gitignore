@@ -6,3 +6,7 @@
 *.suo
 /.env
 /.env.*
+# Чутливі локальні файли Aspirate/оточення
+Platform.AppHost/aspirate-state.json
+Platform.AppHost/.env
+Platform.AppHost/.env.*
