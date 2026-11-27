@@ -367,3 +367,35 @@ Aggregator паралельно отримує каталог і відгуки 
 - Pulumi-проєкт у `infra/keycloak/` керує ресурсами Keycloak через офіційний provider: realm, API resource servers, scopes, рольові permission policies, OIDC clients, ролі та користувачів. Payments scopes дозволені лише ролі `admin`; для решти API `admin` і `manager` мають запис, `user` і `guest` — читання. Спершу запустіть Aspire і виконайте `npm install`, `pulumi stack init dev`; задайте `keycloak:url` як `http://localhost:8080`, `keycloak:username` як `admin`, а секрети `keycloak:password` та `demoPassword` через `pulumi config set --secret`; потім виконайте `pulumi up`. Пароль провайдера має збігатися з `Parameters:keycloak-admin-password` AppHost.
 
 
+
+## Розгортання в Kubernetes
+
+### Частина 1. Маніфести Aspirate
+
+AppHost визначає ресурси `auth-api`, `identity-server`, `payments-api`, `catalog-api`, `orders-api`, `reviews-api`, `aggregator-api`, `api-gateway`, PostgreSQL, MongoDB, Redis, RabbitMQ, SQL Server та Keycloak. `Platform.AppHost/aspirate-output/` згенеровано Aspirate 9.1.0 з `Platform.AppHost/Program.cs` (`aspirate generate --skip-build`). Через недоступний Docker Engine образи не збиралися і не публікувалися; registry `localhost:5000` та tag `v1` — локальні значення-заглушки. Генерація виконана з вимкненою обробкою секретів і лише плейсхолдерами. Перед розгортанням замініть їх локально, налаштуйте registry і перевірте URI-змінні: Aspirate 9.1.0 не розпізнає частину `annotated.string` входів маніфесту Aspire 13. Для деталей див. `Platform.AppHost/aspirate-output/README.md`.
+
+### Частина 2. Ручний деплой
+
+Детальні команди побудови образів, створення Secrets, застосування ресурсів, перевірки й демонстрації наведено у [`deploy/k8s/README.md`](deploy/k8s/README.md). Точка входу — `kubectl port-forward service/gateway 8080:80`; шлях запиту: браузер/curl → локальний порт 8080 → Service `gateway` (80→8080) → Pod Gateway → DNS `catalog-api` → ClusterIP Service каталогу → Pod EventCatalog API → PostgreSQL `event_catalog`.
+
+| Ознака | Базові aspirate-output маніфести | Ручні `deploy/k8s` маніфести |
+|---|---|---|
+| Охоплення | Усі AppHost компоненти та інфраструктура | Gateway і каталог для демонстрації |
+| Репліки | 1 у базовому шаблоні | 2 для Gateway і каталогу |
+| Проби | Базові згенеровані конфігурації потрібно перевірити | `/health/live` і `/health/ready` |
+| Імена | AppHost resource IDs, напр. `api-gateway` | `gateway`, `catalog-api` — DNS-імена Service |
+| Секрети | Відсутні; додати через зовнішній secret provider | Створюються окремо через `kubectl create secret` |
+| Ресурси/сховища | Потрібно налаштувати під кластер | Не задані; навчальний мінімальний приклад |
+
+### Частина 3. ConfigMap і Secret
+
+`deploy/k8s/configmap.yaml` містить середовище Production та DNS-адреси кластерів, які реально використовує YARP (`catalog-api`, `orders-api`, `reviews-api`, `aggregator-api`, Auth, IdentityServer і Payments). Паролі БД та JWT не зберігаються в маніфестах: створіть Secrets за прикладами з `deploy/k8s/README.md`. Secret Kubernetes використовує Base64 за замовчуванням, що саме по собі не є шифруванням.
+
+Короткі відповіді на контрольні питання:
+
+- **Навіщо Service, якщо є Pod IP?** Pod-и змінюються під час перезапусків і масштабування. Service дає сталий DNS та розподіляє трафік між готовими Pod-ами.
+- **Чим readiness відрізняється від liveness?** Readiness керує допуском Pod-а до трафіку; liveness визначає, чи слід перезапустити завислий процес. Недоступність БД має знімати готовність, але не повинна сама по собі запускати перезапуск.
+- **Чи зашифрований Kubernetes Secret?** Ні, Base64 — кодування. Для захисту потрібні RBAC, encryption at rest у кластері або зовнішнє сховище секретів.
+
+> Увага до сумісності: фактичні csproj у цій гілці таргетять .NET 10, тоді як завдання вимагає Dockerfile на .NET 8. Файли застосунків не змінювалися; узгодьте target framework або базові образи перед реальною збіркою.
+

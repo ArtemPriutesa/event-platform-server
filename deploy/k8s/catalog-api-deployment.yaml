@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-api
+spec:
+  replicas: 2 # Дві репліки для доступності.
+  selector:
+    matchLabels:
+      app: catalog-api
+  template:
+    metadata:
+      labels:
+        app: catalog-api
+    spec:
+      containers:
+        - name: catalog-api
+          image: catalog-api:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: ConnectionStrings__EventCatalog
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-secrets
+                  key: ConnectionStrings__CatalogDb
+            - name: JwtSettings__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-secrets
+                  key: JwtSettings__SecretKey
+          livenessProbe: # Перезапускає контейнер лише якщо процес завис.
+            httpGet:
+              path: /health/live
+              port: 8080
+            periodSeconds: 10
+          readinessProbe: # При недоступній БД pod не отримує трафік.
+            httpGet:
+              path: /health/ready
+              port: 8080
+            periodSeconds: 10
+          envFrom:
+            - configMapRef:
+                name: catalog-config
+            - secretRef:
+                name: catalog-secrets
