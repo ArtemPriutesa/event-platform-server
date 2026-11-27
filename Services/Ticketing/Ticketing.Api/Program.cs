@@ -103,7 +103,7 @@ builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegration
 builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegrationEventHandler<Platform.EventBus.Events.ProductRenamedEvent>, Ticketing.Api.IntegrationEvents.Handlers.ProductRenamedEventHandler>();
 
 // Частина 3.1 — Реєстрація фонового споживача черги RabbitMQ
-builder.Services.AddHostedService<Ticketing.Api.IntegrationEvents.CatalogEventsConsumer>();
+builder.Services.AddHostedService<Ticketing.Api.IntegrationEvents.EventCatalogEventsConsumer>();
 builder.Services.AddValidatorsFromAssemblyContaining<Ticketing.Bll.Validation.TicketTypeQueryValidator>();
 builder.Services.AddAutoMapper(configuration =>
 {

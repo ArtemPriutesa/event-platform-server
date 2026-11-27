@@ -37,10 +37,8 @@ var identityServerGrantsDatabase = sqlServer.AddDatabase("IdentityServerGrantsDb
 var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
 var keycloakAdminPassword = builder.AddParameter("keycloak-admin-password", secret: true);
 
-var keycloakRealmPath = Path.GetFullPath(Path.Combine(
-    builder.Environment.ContentRootPath, "..", "infra", "keycloak", "realm"));
 builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.2")
-    .WithArgs("start-dev", "--import-realm")
+    .WithArgs("start-dev")
     .WithHttpEndpoint(port: 8080, targetPort: 8080, name: "http")
     .WithEnvironment("KC_DB", "postgres")
     .WithEnvironment("KC_DB_URL", "jdbc:postgresql://postgres:5432/keycloak")
@@ -48,7 +46,6 @@ builder.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.2")
     .WithEnvironment("KC_DB_PASSWORD", postgresPassword)
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
     .WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", keycloakAdminPassword)
-    .WithBindMount(keycloakRealmPath, "/opt/keycloak/data/import", isReadOnly: true)
     .WithReference(keycloakDatabase)
     .WaitFor(postgres);
 

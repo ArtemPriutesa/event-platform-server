@@ -67,7 +67,7 @@ builder.Services.AddApplication(builder.Configuration["AutoMapper:LicenseKey"]);
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Частина 3.1 — Реєстрація фонового споживача черги RabbitMQ
-builder.Services.AddHostedService<Reviews.Infrastructure.Messaging.CatalogEventsConsumer>();
+builder.Services.AddHostedService<Reviews.Infrastructure.Messaging.EventCatalogEventsConsumer>();
 
 // Criterion 8, 9, 11: Register MongoDB and Redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
 builder.Services.AddHealthChecks()
