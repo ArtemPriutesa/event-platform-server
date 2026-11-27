@@ -178,6 +178,11 @@ public sealed class UsersController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<string>>> GetRoles(string id)
     {
+        if (!IsOwnerOrAdmin(id))
+        {
+            return Forbid();
+        }
+
         var user = await userManager.FindByIdAsync(id);
         if (user is null)
         {

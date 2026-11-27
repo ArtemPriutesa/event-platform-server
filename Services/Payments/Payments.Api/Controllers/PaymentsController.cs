@@ -15,11 +15,13 @@ public sealed class PaymentsController : ControllerBase
     ];
 
     [HttpGet]
+    [Authorize(Policy = "payments.read")]
     [ProducesResponseType<IReadOnlyList<PaymentDto>>(StatusCodes.Status200OK)]
     public ActionResult<IReadOnlyList<PaymentDto>> GetAll()
         => Ok(DemoPayments);
 
     [HttpPost("process")]
+    [Authorize(Policy = "payments.process")]
     [ProducesResponseType<PaymentOperationResponse>(StatusCodes.Status200OK)]
     public ActionResult<PaymentOperationResponse> Process([FromBody] ProcessPaymentRequest request)
         => Ok(new PaymentOperationResponse(
@@ -30,6 +32,7 @@ public sealed class PaymentsController : ControllerBase
             DateTimeOffset.UtcNow));
 
     [HttpPost("refund")]
+    [Authorize(Policy = "payments.refund")]
     [ProducesResponseType<PaymentOperationResponse>(StatusCodes.Status200OK)]
     public ActionResult<PaymentOperationResponse> Refund([FromBody] RefundPaymentRequest request)
         => Ok(new PaymentOperationResponse(

@@ -8,6 +8,7 @@ using EventCatalog.Domain.Catalog;
 using Npgsql;
 using Dapper;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authorization;
 using Platform.EventBus;
 using Serilog;
 using EventCatalog.Api.Grpc;
@@ -54,7 +55,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             RoleClaimType = ClaimTypes.Role
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddPermissionPolicies("products.read", "products.write");
 
 // Criterion 6 & 7: Register CatalogMetrics as Singleton
 builder.Services.AddSingleton<CatalogMetrics>();

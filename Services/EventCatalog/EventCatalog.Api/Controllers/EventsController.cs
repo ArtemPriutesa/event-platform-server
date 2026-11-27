@@ -11,6 +11,7 @@ namespace EventCatalog.Api.Controllers;
 public sealed class EventsController(IEventService eventService, IHybridCache cache) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = "products.read")]
     [ProducesResponseType<IReadOnlyList<EventResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<EventResponse>>> GetAll(
         [FromQuery] string? search,
@@ -26,6 +27,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "products.read")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EventResponse>> GetById(long id, CancellationToken cancellationToken)
@@ -36,6 +38,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPost]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType<EventResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EventResponse>> Create(
@@ -48,6 +51,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -62,6 +66,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPost("{id:long}/publish")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Publish(long id, CancellationToken cancellationToken)
     {
@@ -71,6 +76,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPost("{id:long}/finish")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Finish(long id, CancellationToken cancellationToken)
     {
@@ -80,6 +86,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPost("{id:long}/cancel")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Cancel(long id, CancellationToken cancellationToken)
     {
@@ -89,6 +96,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)
     {
@@ -98,6 +106,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpPut("{id:long}/tags/{tagId:long}")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> AddTag(long id, long tagId, CancellationToken cancellationToken)
     {
@@ -107,6 +116,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     }
 
     [HttpDelete("{id:long}/tags/{tagId:long}")]
+    [Authorize(Policy = "products.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> RemoveTag(long id, long tagId, CancellationToken cancellationToken)
     {

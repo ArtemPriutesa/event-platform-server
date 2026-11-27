@@ -23,6 +23,7 @@ public sealed class ReservationsController(
     OrdersMetrics metrics) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
     {
@@ -46,6 +47,7 @@ public sealed class ReservationsController(
     }
 
     [HttpPost]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -93,6 +95,7 @@ public sealed class ReservationsController(
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -119,6 +122,7 @@ public sealed class ReservationsController(
     }
 
     [HttpGet("{id:long}/explicit")]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType<ReservationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -129,6 +133,7 @@ public sealed class ReservationsController(
     }
 
     [HttpGet("{id:long}/ticket-types")]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType<IReadOnlyList<TicketTypeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -146,6 +151,7 @@ public sealed class ReservationsController(
     }
 
     [HttpPut("{id:long}")]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -178,6 +184,7 @@ public sealed class ReservationsController(
     }
 
     [HttpDelete("{id:long}")]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -196,6 +203,7 @@ public sealed class ReservationsController(
 
     [HttpPost("{id:long}/confirm")]
     [HttpPost("{id:long}/approve")]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -226,6 +234,7 @@ public sealed class ReservationsController(
     }
 
     [HttpPost("{id:long}/cancel")]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

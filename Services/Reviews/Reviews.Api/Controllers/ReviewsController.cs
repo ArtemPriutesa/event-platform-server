@@ -12,6 +12,7 @@ namespace Reviews.Api.Controllers;
 public sealed class ReviewsController(ISender sender) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = "reviews.read")]
     [ProducesResponseType<IReadOnlyList<ReviewDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ReviewDto>>> GetList(
         [FromQuery] string? eventPublicId, [FromQuery] string? search,
@@ -20,12 +21,14 @@ public sealed class ReviewsController(ISender sender) : ControllerBase
         => Ok(await sender.Send(new GetReviewsListQuery(eventPublicId, search, page, pageSize), cancellationToken));
 
     [HttpGet("{id}")]
+    [Authorize(Policy = "reviews.read")]
     [ProducesResponseType<ReviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReviewDto>> GetById(string id, CancellationToken cancellationToken)
         => Ok(await sender.Send(new GetReviewByIdQuery(id), cancellationToken));
 
     [HttpPost]
+    [Authorize(Policy = "reviews.write")]
     [ProducesResponseType<ReviewDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -36,6 +39,7 @@ public sealed class ReviewsController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Policy = "reviews.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -47,6 +51,7 @@ public sealed class ReviewsController(ISender sender) : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Policy = "reviews.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

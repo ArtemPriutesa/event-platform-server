@@ -11,16 +11,19 @@ namespace EventCatalog.Api.Controllers;
 public sealed class CatalogController(IEventService eventService) : ControllerBase
 {
     [HttpGet("categories")]
+    [Authorize(Policy = "products.read")]
     [ProducesResponseType<IReadOnlyList<CatalogItem>>(StatusCodes.Status200OK)]
     public Task<IReadOnlyList<CatalogItem>> GetCategories(CancellationToken cancellationToken)
         => eventService.GetCategoriesAsync(cancellationToken);
 
     [HttpGet("organizers")]
+    [Authorize(Policy = "products.read")]
     [ProducesResponseType<IReadOnlyList<CatalogItem>>(StatusCodes.Status200OK)]
     public Task<IReadOnlyList<CatalogItem>> GetOrganizers(CancellationToken cancellationToken)
         => eventService.GetOrganizersAsync(cancellationToken);
 
     [HttpGet("tags")]
+    [Authorize(Policy = "products.read")]
     [ProducesResponseType<IReadOnlyList<CatalogItem>>(StatusCodes.Status200OK)]
     public Task<IReadOnlyList<CatalogItem>> GetTags(CancellationToken cancellationToken)
         => eventService.GetTagsAsync(cancellationToken);

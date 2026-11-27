@@ -37,6 +37,12 @@ public sealed class JwtTokenService(IOptions<JwtSettings> options) : IJwtTokenSe
         };
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
 
+        var roleSet = roles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var scopes = roleSet.Contains("Admin")
+            ? new[] { "orders.read", "orders.write", "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund", "users.read", "users.manage" }
+            : new[] { "orders.read", "products.read", "reviews.read", "payments.read" };
+        claims.AddRange(scopes.Select(scope => new Claim("scope", scope)));
+
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.SecretKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 

@@ -3,6 +3,7 @@ using Reviews.Application;
 using Reviews.Infrastructure;
 using Reviews.Infrastructure.Mongo;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authorization;
 using Serilog;
 using Reviews.Api.Grpc;
 using Reviews.Api.HealthChecks;
@@ -54,7 +55,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             RoleClaimType = ClaimTypes.Role
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddPermissionPolicies("reviews.read", "reviews.write");
 
 // Criterion 6 & 7: Register ReviewsMetrics as Singleton
 builder.Services.AddSingleton<ReviewsMetrics>();

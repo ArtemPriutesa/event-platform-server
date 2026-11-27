@@ -20,6 +20,7 @@ using Ticketing.Dal.UnitOfWork;
 using Ticketing.Domain.Entities;
 using Ticketing.Domain.Exceptions;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authorization;
 using Platform.EventBus;
 using Ticketing.Api.Grpc;
 using Ticketing.Api.HealthChecks;
@@ -69,7 +70,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             RoleClaimType = ClaimTypes.Role
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddPermissionPolicies("orders.read", "orders.write");
 
 // Criterion 6 & 7: Register OrdersMetrics as Singleton
 builder.Services.AddSingleton<OrdersMetrics>();

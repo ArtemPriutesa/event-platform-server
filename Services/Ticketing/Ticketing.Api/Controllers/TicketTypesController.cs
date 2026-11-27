@@ -13,6 +13,7 @@ namespace Ticketing.Api.Controllers;
 public sealed class TicketTypesController(ITicketingService ticketingService, IHybridCache cache) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType<PagedResult<TicketTypeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<TicketTypeResponse>>> GetList(
@@ -38,6 +39,7 @@ public sealed class TicketTypesController(ITicketingService ticketingService, IH
     }
 
     [HttpGet("{id:long}")]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType<TicketTypeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TicketTypeResponse>> GetById(long id, CancellationToken cancellationToken)
@@ -45,6 +47,7 @@ public sealed class TicketTypesController(ITicketingService ticketingService, IH
             token => ticketingService.GetTicketTypeAsync(id, token), cancellationToken: cancellationToken));
 
     [HttpPost]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType<TicketTypeResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -65,6 +68,7 @@ public sealed class TicketTypesController(ITicketingService ticketingService, IH
     }
 
     [HttpPut("{id:long}/price")]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
