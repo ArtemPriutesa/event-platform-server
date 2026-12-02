@@ -17,6 +17,11 @@ public static class Topology
     public const string OrdersQueue = "orders.catalog-sync";
     public const string ReviewsQueue = "reviews.catalog-sync";
 
+    // Черги затриманого повтору (per-service retry delay queues)
+    public const string OrdersRetryQueue = "orders.catalog-sync.retry";
+    public const string ReviewsRetryQueue = "reviews.catalog-sync.retry";
+    public const int RetryDelayMilliseconds = 5_000;
+
     // DLQ
     public const string OrdersDlq = "orders.catalog-sync.dlq";
     public const string ReviewsDlq = "reviews.catalog-sync.dlq";
@@ -135,6 +140,37 @@ public static class Topology
             exclusive: false,
             autoDelete: false,
             arguments: reviewsQueueArgs,
+            cancellationToken: ct);
+
+        // 4b. Оголошення per-service retry-черг із TTL та поверненням лише у власну чергу
+        var ordersRetryArgs = new Dictionary<string, object?>
+        {
+            ["x-message-ttl"] = RetryDelayMilliseconds,
+            ["x-dead-letter-exchange"] = string.Empty,
+            ["x-dead-letter-routing-key"] = OrdersQueue
+        };
+
+        await ch.QueueDeclareAsync(
+            queue: OrdersRetryQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: ordersRetryArgs,
+            cancellationToken: ct);
+
+        var reviewsRetryArgs = new Dictionary<string, object?>
+        {
+            ["x-message-ttl"] = RetryDelayMilliseconds,
+            ["x-dead-letter-exchange"] = string.Empty,
+            ["x-dead-letter-routing-key"] = ReviewsQueue
+        };
+
+        await ch.QueueDeclareAsync(
+            queue: ReviewsRetryQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: reviewsRetryArgs,
             cancellationToken: ct);
 
         // 5. Прив'язка черг до catalog-events

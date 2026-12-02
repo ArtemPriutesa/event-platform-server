@@ -8,12 +8,7 @@ public static class SeedData
 {
     public static async Task SeedAsync(IServiceProvider services, IConfiguration config, ILogger logger)
     {
-        // Keep the stores in separate databases so each context can own its schema.
-        await using var configCtx = services.GetRequiredService<ConfigurationDbContext>();
-        await configCtx.Database.EnsureCreatedAsync();
-
-        await using var grantCtx = services.GetRequiredService<PersistedGrantDbContext>();
-        await grantCtx.Database.EnsureCreatedAsync();
+        var configCtx = services.GetRequiredService<ConfigurationDbContext>();
 
         // Seed IdentityResources
         foreach (var resource in Config.IdentityResources)
@@ -48,10 +43,38 @@ public static class SeedData
         // Seed Clients
         foreach (var client in Config.Clients(config))
         {
-            if (!await configCtx.Clients.AnyAsync(c => c.ClientId == client.ClientId))
+            var clientEntity = client.ToEntity();
+            var existingClient = await configCtx.Clients
+                .Include(c => c.AllowedScopes)
+                .SingleOrDefaultAsync(c => c.ClientId == client.ClientId);
+            if (existingClient is null)
             {
-                configCtx.Clients.Add(client.ToEntity());
+                configCtx.Clients.Add(clientEntity);
                 logger.LogInformation("Added Client: {ClientId}", client.ClientId);
+                continue;
+            }
+
+            if (client.ClientId == "aggregator_service")
+            {
+                var existingScopes = existingClient.AllowedScopes
+                    .Select(scope => scope.Scope)
+                    .ToHashSet(StringComparer.Ordinal);
+                var configuredScopes = clientEntity.AllowedScopes
+                    .Select(scope => scope.Scope)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (!existingScopes.SetEquals(configuredScopes))
+                {
+                    existingClient.AllowedScopes.Clear();
+                    foreach (var scope in configuredScopes)
+                    {
+                        existingClient.AllowedScopes.Add(new Duende.IdentityServer.EntityFramework.Entities.ClientScope
+                        {
+                            ClientId = existingClient.Id,
+                            Scope = scope
+                        });
+                    }
+                    logger.LogInformation("Updated allowed scopes for Client: {ClientId}", client.ClientId);
+                }
             }
         }
 

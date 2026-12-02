@@ -8,12 +8,8 @@ using Serilog;
 using Reviews.Api.Grpc;
 using Reviews.Api.HealthChecks;
 using Reviews.Api.Metrics;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using Platform.ServiceDefaults.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -25,43 +21,23 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddControllers();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
-builder.Services.AddGrpcHealthChecks();
+builder.Services.AddGrpcHealthChecks(options =>
+{
+    options.Services.Map(string.Empty, registration => registration.Tags.Contains("ready") && !registration.Tags.Contains("cache"));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
-var jwtSection = builder.Configuration.GetSection("JwtSettings");
-var jwtIssuer = jwtSection["Issuer"] ?? "EventPlatform.Auth";
-var jwtAudience = jwtSection["Audience"] ?? "EventPlatform.Api";
-var jwtSecretKey = jwtSection["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is not configured for Reviews.Api.");
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = JwtRegisteredClaimNames.UniqueName,
-            RoleClaimType = ClaimTypes.Role
-        };
-    });
+builder.Services.AddPlatformAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddPermissionPolicies("reviews.read", "reviews.write");
 
 // Criterion 6 & 7: Register ReviewsMetrics as Singleton
 builder.Services.AddSingleton<ReviewsMetrics>();
 
 // Частина 1.2 — Підключення через Aspire.RabbitMQ.Client
-builder.AddRabbitMQClient("messaging");
+builder.AddRabbitMQClient("messaging", settings => settings.DisableHealthChecks = true);
 
 builder.Services.AddApplication(builder.Configuration["AutoMapper:LicenseKey"]);
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -72,6 +48,7 @@ builder.Services.AddHostedService<Reviews.Infrastructure.Messaging.EventCatalogE
 // Criterion 8, 9, 11: Register MongoDB and Redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
 builder.Services.AddHealthChecks()
     .AddCheck<MongoDbHealthCheck>("mongodb", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RabbitMqHealthCheck>("rabbitmq", HealthStatus.Unhealthy, tags: new[] { "messaging" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck("live", () => HealthCheckResult.Healthy("Reviews process is alive"), tags: new[] { "live" });
 

@@ -24,16 +24,25 @@ public sealed class UsersController(
     [ProducesResponseType<IReadOnlyList<UserResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<UserResponse>>> GetAll(CancellationToken cancellationToken)
     {
-        var users = await userManager.Users
+        var users = await dbContext.Users
+            .AsNoTracking()
             .OrderBy(u => u.UserName)
             .ToListAsync(cancellationToken);
 
-        var responses = new List<UserResponse>(users.Count);
-        foreach (var user in users)
-        {
-            var roles = await userManager.GetRolesAsync(user);
-            responses.Add(ToResponse(user, roles));
-        }
+        var roleAssignments = await (
+            from userRole in dbContext.UserRoles.AsNoTracking()
+            join role in dbContext.Roles.AsNoTracking() on userRole.RoleId equals role.Id
+            select new { userRole.UserId, role.Name })
+            .ToListAsync(cancellationToken);
+
+        var rolesByUser = roleAssignments
+            .Where(x => !string.IsNullOrWhiteSpace(x.Name))
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Name!).ToArray());
+
+        var responses = users
+            .Select(user => ToResponse(user, rolesByUser.TryGetValue(user.Id, out var roles) ? roles : []))
+            .ToList();
 
         return Ok(responses);
     }
@@ -103,6 +112,7 @@ public sealed class UsersController(
             }
 
             user.Email = request.Email;
+            user.EmailConfirmed = false;
         }
 
         if (request.PhoneNumber is not null)

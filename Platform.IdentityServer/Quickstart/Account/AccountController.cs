@@ -55,6 +55,27 @@ public class AccountController(
     [HttpGet]
     public async Task<IActionResult> Logout(string? logoutId)
     {
+        if (string.IsNullOrWhiteSpace(logoutId))
+        {
+            return BadRequest("POST with anti-forgery token is required to log out.");
+        }
+
+        var logout = await interaction.GetLogoutContextAsync(logoutId);
+        if (logout is null || logout.ShowSignoutPrompt)
+        {
+            return BadRequest("Valid OIDC logout context is required.");
+        }
+
+        await signInManager.SignOutAsync();
+        return logout.PostLogoutRedirectUri != null
+            ? Redirect(logout.PostLogoutRedirectUri)
+            : Redirect("~/");
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> LogoutPost(string? logoutId)
+    {
         var logout = await interaction.GetLogoutContextAsync(logoutId);
         await signInManager.SignOutAsync();
         return logout?.PostLogoutRedirectUri != null
@@ -89,7 +110,7 @@ public class SecurityHeadersAttribute : Microsoft.AspNetCore.Mvc.Filters.ActionF
         {
             context.HttpContext.Response.Headers.XContentTypeOptions = "nosniff";
             context.HttpContext.Response.Headers.XFrameOptions = "SAMEORIGIN";
-            context.HttpContext.Response.Headers["X-XSS-Protection"] = "1; mode=block";
+            context.HttpContext.Response.Headers.ContentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'";
             context.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
         }
     }

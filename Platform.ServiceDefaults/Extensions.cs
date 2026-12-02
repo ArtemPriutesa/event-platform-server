@@ -2,11 +2,14 @@ using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Platform.ServiceDefaults.Caching;
@@ -18,20 +21,22 @@ namespace Platform.ServiceDefaults;
 
 public static class Extensions
 {
+    private static readonly JsonSerializerOptions HealthJsonOptions = new() { WriteIndented = true };
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder)
         where TBuilder : IHostApplicationBuilder
     {
         builder.ConfigureOpenTelemetry();
-        builder.Services.AddSingleton(new System.Diagnostics.ActivitySource(builder.Environment.ApplicationName));
+        builder.Services.AddSingleton(_ => new System.Diagnostics.ActivitySource(builder.Environment.ApplicationName));
         builder.Services.AddServiceDiscovery();
         builder.Services.AddHealthChecks();
-        builder.AddRedisDistributedCache("redis");
+        builder.AddRedisDistributedCache("redis", settings => settings.DisableHealthChecks = true);
         builder.Services.AddMemoryCache(options => options.SizeLimit = 10_000);
         builder.Services.AddSingleton<CacheTelemetry>();
         builder.Services.AddSingleton<IHybridCache, HybridCache>();
         builder.Services.AddSingleton<GrpcLoggingInterceptor>();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddScoped<ICorrelationContext, CorrelationContext>();
+        builder.Services.AddSingleton<ICorrelationContext, CorrelationContext>();
         builder.Services.AddTransient<CorrelationIdHandler>();
 
         // Criterion 1: Standard Resilience Handler for all HTTP clients (no nesting)
@@ -39,6 +44,13 @@ public static class Extensions
             http.AddHttpMessageHandler<CorrelationIdHandler>()
                 .AddServiceDiscovery()
                 .AddStandardResilienceHandler());
+
+        builder.Services.Configure<ExceptionHandlerOptions>(options =>
+        {
+            options.SuppressDiagnosticsCallback = context =>
+                context.Exception is OperationCanceledException
+                && context.HttpContext.RequestAborted.IsCancellationRequested;
+        });
 
         return builder;
     }
@@ -51,12 +63,23 @@ public static class Extensions
             var source = context.RequestServices.GetRequiredService<System.Diagnostics.ActivitySource>();
             using var activity = source.StartActivity("business.request", System.Diagnostics.ActivityKind.Internal);
             activity?.SetTag("http.request.method", context.Request.Method);
-            activity?.SetTag("http.route", context.GetEndpoint()?.DisplayName ?? context.Request.Path.Value);
             try
             {
                 await next();
+                var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText
+                    ?? context.GetEndpoint()?.DisplayName
+                    ?? context.Request.Path.Value;
+                activity?.SetTag("http.route", route);
                 activity?.SetTag("http.response.status_code", context.Response.StatusCode);
                 if (context.Response.StatusCode >= 500) activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+                }
+                activity?.SetTag("http.response.status_code", context.Response.StatusCode);
             }
             catch (Exception exception)
             {
@@ -71,42 +94,71 @@ public static class Extensions
     public static void MapPlatformHealthChecks(this WebApplication app)
     {
         // Liveness: process is alive
-        app.MapHealthChecks("/health/live", new HealthCheckOptions
+        app.MapPlatformHealthCheck("/health/live", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("live"),
             ResponseWriter = WriteDetailedJson
-        }).AllowAnonymous();
+        });
 
         // Readiness: external dependencies ready
-        app.MapHealthChecks("/health/ready", new HealthCheckOptions
+        app.MapPlatformHealthCheck("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = WriteDetailedJson
-        }).AllowAnonymous();
+        });
 
         // General /health endpoint (ready checks + all)
-        app.MapHealthChecks("/health", new HealthCheckOptions
+        app.MapPlatformHealthCheck("/health", new HealthCheckOptions
         {
             Predicate = _ => true,
             ResponseWriter = WriteDetailedJson
         });
 
         // Compatibility aliases
-        app.MapHealthChecks("/alive", new HealthCheckOptions
+        app.MapPlatformHealthCheck("/alive", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("live"),
             ResponseWriter = WriteDetailedJson
         });
 
-        app.MapHealthChecks("/ready", new HealthCheckOptions
+        app.MapPlatformHealthCheck("/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = WriteDetailedJson
         });
     }
 
+    private static IEndpointConventionBuilder MapPlatformHealthCheck(
+        this WebApplication app,
+        string pattern,
+        HealthCheckOptions options)
+    {
+        var pipeline = ((IEndpointRouteBuilder)app).CreateApplicationBuilder()
+            .Use(async (context, next) =>
+            {
+                try
+                {
+                    await next();
+                }
+                catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+                {
+                    if (!context.Response.HasStarted)
+                    {
+                        context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+                    }
+                }
+            })
+            .UseMiddleware<HealthCheckMiddleware>(Options.Create(options))
+            .Build();
+
+        return app.Map(pattern, pipeline)
+            .WithDisplayName("Health checks")
+            .AllowAnonymous();
+    }
+
     public static Task WriteDetailedJson(HttpContext context, HealthReport report)
     {
+        var isDevelopment = context.RequestServices.GetService<IHostEnvironment>()?.IsDevelopment() == true;
         context.Response.ContentType = "application/json";
         var result = JsonSerializer.Serialize(new
         {
@@ -120,10 +172,10 @@ public static class Extensions
                     description = e.Value.Description,
                     duration = e.Value.Duration.TotalMilliseconds,
                     tags = e.Value.Tags,
-                    exception = e.Value.Exception?.Message
+                    exception = isDevelopment ? e.Value.Exception?.Message : null
                 })
-        }, new JsonSerializerOptions { WriteIndented = true });
-        return context.Response.WriteAsync(result, Encoding.UTF8);
+        }, HealthJsonOptions);
+        return context.Response.WriteAsync(result, Encoding.UTF8, context.RequestAborted);
     }
 
     public static void AddPlatformSerilog(this ConfigureHostBuilder host, string serviceName)

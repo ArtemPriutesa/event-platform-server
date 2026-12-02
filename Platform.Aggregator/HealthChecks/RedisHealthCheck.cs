@@ -15,6 +15,10 @@ public sealed class RedisHealthCheck(IDistributedCache distributedCache) : IHeal
             await distributedCache.GetAsync(testKey, timeoutCts.Token);
             return HealthCheckResult.Healthy("Redis cache is healthy.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             return HealthCheckResult.Degraded("Redis cache is unavailable in Aggregator; degraded mode active.", exception);

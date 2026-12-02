@@ -89,4 +89,40 @@ public sealed class TicketTypeTests
 
         Assert.True(result.IsValid);
     }
+
+    [Fact]
+    public void ReservationExpire_TransitionsHeldToExpiredAndReleasesInventory()
+    {
+        var ticketType = new TicketType(EventPublicId, "Concert", "VIP", 250m, 10);
+        ticketType.Reserve(3);
+        var reservation = new Reservation(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5));
+        reservation.AddItem(new ReservationItem(ticketType, 3));
+
+        reservation.Expire();
+        ticketType.ReleaseReservation(3);
+
+        Assert.Equal(ReservationStatus.Expired, reservation.Status);
+        Assert.Equal(10, ticketType.AvailableQuantity);
+        Assert.Equal(0, ticketType.ReservedQuantity);
+        Assert.Throws<ConflictException>(() => reservation.Confirm());
+    }
+
+    [Fact]
+    public void ReservationMapping_IncludesEventPublicIdOnItems()
+    {
+        var configuration = new MapperConfiguration(
+            options => options.AddProfile<TicketingMappingProfile>(),
+            NullLoggerFactory.Instance);
+        var mapper = configuration.CreateMapper();
+
+        var ticketType = new TicketType(EventPublicId, "Concert", "Standard", 100m, 10);
+        var reservation = new Reservation(Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(10));
+        reservation.AddItem(new ReservationItem(ticketType, 2));
+
+        var response = mapper.Map<ReservationResponse>(reservation);
+
+        var item = Assert.Single(response.Items);
+        Assert.Equal(EventPublicId, item.EventPublicId);
+        Assert.Equal("Concert", item.EventTitleSnapshot);
+    }
 }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Ticketing.Dal.Persistence;
 using Ticketing.Domain.Entities;
 
@@ -26,6 +27,13 @@ public static class TicketingDbInitializer
             100,
             "UAH",
             "Standard admission to the demo concert."));
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Already seeded concurrently by another replica.
+        }
     }
 }

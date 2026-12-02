@@ -11,6 +11,16 @@ configMapGenerator:
     - OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY=in_memory
     - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
     - HTTP_PORTS=8080
+    - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
+    - Authentication__IdentityServer__Authority=http://identity-server:8080
+    - Authentication__IdentityServer__Issuer=EventPlatform.Auth
+    - Authentication__IdentityServer__Audience=EventPlatform.Api
+    - Authentication__IdentityServer__RequireHttpsMetadata=false
+    - Authentication__IdentityServer__ClientId=aggregator_service
+    - Authentication__IdentityServer__Scopes=orders.read products.read reviews.read
+    - Authentication__Keycloak__Authority=http://keycloak:8080/realms/event-platform
+    - Authentication__Keycloak__Audience=EventPlatform.Api
+    - Authentication__Keycloak__RequireHttpsMetadata=false
     - ORDERS_API_HTTP=http://orders-api:8080
     - services__orders-api__http__0=http://orders-api:8080
     - CATALOG_API_HTTP=http://catalog-api:8080

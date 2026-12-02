@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -31,10 +33,23 @@ public sealed class ReviewsController(ISender sender) : ControllerBase
     [Authorize(Policy = "reviews.write")]
     [ProducesResponseType<ReviewDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ReviewDto>> Create(CreateReviewCommand command, CancellationToken cancellationToken)
     {
-        var created = await sender.Send(command, cancellationToken);
+        var effectiveCommand = command;
+        if (!IsElevatedUser())
+        {
+            var currentUserId = GetCurrentUserId();
+            if (string.IsNullOrWhiteSpace(currentUserId))
+            {
+                return Forbid();
+            }
+
+            effectiveCommand = command with { UserPublicId = currentUserId };
+        }
+
+        var created = await sender.Send(effectiveCommand, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
@@ -42,24 +57,49 @@ public sealed class ReviewsController(ISender sender) : ControllerBase
     [Authorize(Policy = "reviews.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(string id, UpdateReviewBody body, CancellationToken cancellationToken)
     {
-        await sender.Send(new UpdateReviewCommand(id, body.ExpectedVersion, body.Rating, body.Text, body.Photos), cancellationToken);
+        var isElevated = IsElevatedUser();
+        var currentUserId = GetCurrentUserId();
+        if (!isElevated && string.IsNullOrWhiteSpace(currentUserId))
+        {
+            return Forbid();
+        }
+
+        await sender.Send(
+            new UpdateReviewCommand(id, body.ExpectedVersion, body.Rating, body.Text, body.Photos, currentUserId, isElevated),
+            cancellationToken);
         return NoContent();
     }
 
     [HttpDelete("{id}")]
     [Authorize(Policy = "reviews.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(string id, [FromQuery] long expectedVersion, CancellationToken cancellationToken)
     {
-        await sender.Send(new DeleteReviewCommand(id, expectedVersion), cancellationToken);
+        var isElevated = IsElevatedUser();
+        var currentUserId = GetCurrentUserId();
+        if (!isElevated && string.IsNullOrWhiteSpace(currentUserId))
+        {
+            return Forbid();
+        }
+
+        await sender.Send(new DeleteReviewCommand(id, expectedVersion, currentUserId, isElevated), cancellationToken);
         return NoContent();
     }
+
+    private bool IsElevatedUser()
+        => User.IsInRole("Admin") || User.IsInRole("Manager")
+            || User.IsInRole("admin") || User.IsInRole("manager");
+
+    private string? GetCurrentUserId()
+        => User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
 }
 
 public sealed record UpdateReviewBody(long ExpectedVersion, int Rating, string Text, IReadOnlyList<string>? Photos);

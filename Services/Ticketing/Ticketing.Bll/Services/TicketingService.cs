@@ -136,12 +136,14 @@ public sealed class TicketingService(IUnitOfWork unitOfWork, IMapper mapper) : I
     public Task ConfirmReservationAsync(long id, CancellationToken cancellationToken)
         => unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            var reservation = await unitOfWork.EagerReservations.GetWithDetailsAsync(id, token)
+            var reservation = await unitOfWork.Reservations.GetForUpdateAsync(id, token)
                 ?? throw new EntityNotFoundException("Reservation", id);
             reservation.Confirm();
-            foreach (var item in reservation.Items)
+            foreach (var item in reservation.Items.OrderBy(i => i.TicketTypeId))
             {
-                item.TicketType.SellReserved(item.Quantity);
+                var ticketType = await unitOfWork.TicketTypes.GetForUpdateAsync(item.TicketTypeId, token)
+                    ?? throw new EntityNotFoundException("Ticket type", item.TicketTypeId);
+                ticketType.SellReserved(item.Quantity);
                 item.IssueTickets();
             }
 
@@ -151,16 +153,70 @@ public sealed class TicketingService(IUnitOfWork unitOfWork, IMapper mapper) : I
     public Task CancelReservationAsync(long id, CancellationToken cancellationToken)
         => unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            var reservation = await unitOfWork.EagerReservations.GetWithDetailsAsync(id, token)
+            var reservation = await unitOfWork.Reservations.GetForUpdateAsync(id, token)
                 ?? throw new EntityNotFoundException("Reservation", id);
             reservation.Cancel();
-            foreach (var item in reservation.Items)
+            foreach (var item in reservation.Items.OrderBy(i => i.TicketTypeId))
             {
-                item.TicketType.ReleaseReservation(item.Quantity);
+                var ticketType = await unitOfWork.TicketTypes.GetForUpdateAsync(item.TicketTypeId, token)
+                    ?? throw new EntityNotFoundException("Ticket type", item.TicketTypeId);
+                ticketType.ReleaseReservation(item.Quantity);
             }
 
             await unitOfWork.SaveChangesAsync(token);
         }, cancellationToken);
+
+    public Task<ReservationResponse> UpdateReservationNoteAsync(long id, string? note, CancellationToken cancellationToken)
+        => unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var reservation = await unitOfWork.Reservations.GetForUpdateAsync(id, token)
+                ?? throw new EntityNotFoundException("Reservation", id);
+            if (reservation.Details is not null && !string.IsNullOrWhiteSpace(note))
+            {
+                reservation.Details.UpdateNotes(note);
+                await unitOfWork.SaveChangesAsync(token);
+            }
+
+            return mapper.Map<ReservationResponse>(reservation);
+        }, cancellationToken);
+
+    public async Task<IReadOnlyList<long>> ExpireStaleReservationsAsync(CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var expiredIds = await unitOfWork.Reservations.GetExpiredHeldIdsAsync(now, batchSize: 50, cancellationToken);
+        if (expiredIds.Count == 0)
+        {
+            return [];
+        }
+
+        var affectedTicketTypeIds = new HashSet<long>();
+        foreach (var reservationId in expiredIds)
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async token =>
+            {
+                var reservation = await unitOfWork.Reservations.GetForUpdateAsync(reservationId, token);
+                if (reservation is null || reservation.Status != ReservationStatus.Held || reservation.ExpiresAt > DateTimeOffset.UtcNow)
+                {
+                    return;
+                }
+
+                reservation.Expire();
+                foreach (var item in reservation.Items.OrderBy(i => i.TicketTypeId))
+                {
+                    var ticketType = await unitOfWork.TicketTypes.GetForUpdateAsync(item.TicketTypeId, token);
+                    if (ticketType is not null)
+                    {
+                        ticketType.ReleaseReservation(item.Quantity);
+                        affectedTicketTypeIds.Add(ticketType.Id);
+                    }
+                }
+
+                await unitOfWork.SaveChangesAsync(token);
+            }, cancellationToken);
+        }
+
+        return affectedTicketTypeIds.ToArray();
+    }
 
     public async Task UseTicketAsync(Guid publicId, CancellationToken cancellationToken)
     {

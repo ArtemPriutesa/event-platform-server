@@ -10,8 +10,10 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context)
     {
         var correlationId = context.Request.Headers[HeaderName].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(correlationId) || correlationId.Length > 128)
+        if (!IsValidCorrelationId(correlationId))
+        {
             correlationId = Guid.NewGuid().ToString("N");
+        }
 
         context.Request.Headers[HeaderName] = correlationId;
         context.Response.OnStarting(() =>
@@ -20,7 +22,36 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
             return Task.CompletedTask;
         });
 
-        using (LogContext.PushProperty("CorrelationId", correlationId))
-            await next(context);
+        var previous = CorrelationIdAmbient.Value;
+        CorrelationIdAmbient.Value = correlationId;
+        try
+        {
+            using (LogContext.PushProperty("CorrelationId", correlationId))
+            {
+                await next(context);
+            }
+        }
+        finally
+        {
+            CorrelationIdAmbient.Value = previous;
+        }
+    }
+
+    internal static bool IsValidCorrelationId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 128)
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

@@ -7,9 +7,11 @@ public sealed record CreateReviewCommand(string EventPublicId, string EventTitle
     int Rating, string Text, IReadOnlyList<string>? Photos) : ICommand<ReviewDto>;
 
 public sealed record UpdateReviewCommand(string Id, long ExpectedVersion,
-    int Rating, string Text, IReadOnlyList<string>? Photos) : ICommand;
+    int Rating, string Text, IReadOnlyList<string>? Photos,
+    string? ActorUserId = null, bool IsElevated = false) : ICommand;
 
-public sealed record DeleteReviewCommand(string Id, long ExpectedVersion) : ICommand;
+public sealed record DeleteReviewCommand(string Id, long ExpectedVersion,
+    string? ActorUserId = null, bool IsElevated = false) : ICommand;
 
 public sealed record GetReviewByIdQuery(string Id) : IQuery<ReviewDto>;
 

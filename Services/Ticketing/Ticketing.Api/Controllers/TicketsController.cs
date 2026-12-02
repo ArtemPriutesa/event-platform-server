@@ -1,6 +1,7 @@
 using Ticketing.Bll.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults.Authorization;
 
 namespace Ticketing.Api.Controllers;
 
@@ -10,7 +11,7 @@ namespace Ticketing.Api.Controllers;
 public sealed class TicketsController(ITicketingService ticketingService) : ControllerBase
 {
     [HttpPost("{publicId:guid}/use")]
-    [Authorize(Policy = "orders.write")]
+    [RequirePermission("orders.write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

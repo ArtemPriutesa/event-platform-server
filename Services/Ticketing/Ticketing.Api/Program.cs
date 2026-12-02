@@ -1,13 +1,10 @@
 using AutoMapper;
 using FluentValidation;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using Serilog.Context;
 using Serilog.Events;
 using Ticketing.Api.Extensions;
@@ -20,6 +17,7 @@ using Ticketing.Dal.UnitOfWork;
 using Ticketing.Domain.Entities;
 using Ticketing.Domain.Exceptions;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authentication;
 using Platform.ServiceDefaults.Authorization;
 using Platform.EventBus;
 using Ticketing.Api.Grpc;
@@ -40,43 +38,23 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
-builder.Services.AddGrpcHealthChecks();
+builder.Services.AddGrpcHealthChecks(options =>
+{
+    options.Services.Map(string.Empty, registration => registration.Tags.Contains("ready") && !registration.Tags.Contains("cache"));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<TicketingExceptionHandler>();
 
-var jwtSection = builder.Configuration.GetSection("JwtSettings");
-var jwtIssuer = jwtSection["Issuer"] ?? "EventPlatform.Auth";
-var jwtAudience = jwtSection["Audience"] ?? "EventPlatform.Api";
-var jwtSecretKey = jwtSection["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is not configured for Ticketing.Api.");
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = JwtRegisteredClaimNames.UniqueName,
-            RoleClaimType = ClaimTypes.Role
-        };
-    });
+builder.Services.AddPlatformAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddPermissionPolicies("orders.read", "orders.write");
 
 // Criterion 6 & 7: Register OrdersMetrics as Singleton
 builder.Services.AddSingleton<OrdersMetrics>();
 
 // Частина 1.2 — Підключення через Aspire.RabbitMQ.Client
-builder.AddRabbitMQClient("messaging");
+builder.AddRabbitMQClient("messaging", settings => settings.DisableHealthChecks = true);
 
 // Частина 2.2 — Реєстрація IEventPublisher
 builder.Services.AddEventPublisher();
@@ -104,6 +82,7 @@ builder.Services.AddScoped<Ticketing.Api.IntegrationEvents.Handlers.IIntegration
 
 // Частина 3.1 — Реєстрація фонового споживача черги RabbitMQ
 builder.Services.AddHostedService<Ticketing.Api.IntegrationEvents.EventCatalogEventsConsumer>();
+builder.Services.AddHostedService<Ticketing.Api.BackgroundServices.ReservationExpirationBackgroundService>();
 builder.Services.AddValidatorsFromAssemblyContaining<Ticketing.Bll.Validation.TicketTypeQueryValidator>();
 builder.Services.AddAutoMapper(configuration =>
 {
@@ -114,6 +93,7 @@ builder.Services.AddAutoMapper(configuration =>
 // Criterion 8, 9, 11: Register database & redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("ticketing_database", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RabbitMqHealthCheck>("rabbitmq", HealthStatus.Unhealthy, tags: new[] { "messaging" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck("live", () => HealthCheckResult.Healthy("Ticketing process is alive"), tags: new[] { "live" });
 

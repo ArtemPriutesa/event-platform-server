@@ -20,6 +20,7 @@ public sealed class ExplicitReservationRepository(TicketingDbContext context)
         await context.Entry(reservation)
             .Collection(item => item.Items)
             .Query()
+            .AsSplitQuery()
             .Include(item => item.TicketType)
             .Include(item => item.Tickets)
             .LoadAsync(cancellationToken);

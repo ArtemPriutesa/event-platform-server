@@ -1,17 +1,25 @@
 using EventCatalog.Bll.Events;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Platform.Contracts;
+using Platform.ServiceDefaults.Authorization;
+using Platform.ServiceDefaults.Caching;
 
 namespace EventCatalog.Api.Grpc;
 
-public sealed class CatalogGrpcService(IEventService events) : CatalogGrpc.CatalogGrpcBase
+[Authorize]
+[RequirePermission("products.read")]
+public sealed class CatalogGrpcService(IEventService events, IHybridCache cache) : CatalogGrpc.CatalogGrpcBase
 {
     public override async Task<EventReply> GetEvent(GetEventRequest request, ServerCallContext context)
     {
         if (request.Id <= 0)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "id must be greater than zero."));
 
-        var item = await events.GetByIdAsync(request.Id, context.CancellationToken);
+        var item = await cache.GetOrCreateAsync<EventResponse?>(
+            $"catalog:event:{request.Id}",
+            token => events.GetByIdAsync(request.Id, token),
+            cancellationToken: context.CancellationToken);
         if (item is null)
             throw new RpcException(new Status(StatusCode.NotFound, $"Event {request.Id} was not found."));
 

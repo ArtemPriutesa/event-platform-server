@@ -40,16 +40,20 @@ public sealed class UnitOfWork(
         }
         catch (Exception operationException)
         {
-            try
+            if (session.CurrentTransaction is not null)
             {
-                await RollbackAsync(CancellationToken.None);
-            }
-            catch (Exception rollbackException)
-            {
-                throw new AggregateException(
-                    "The unit-of-work operation failed and its transaction could not be rolled back.",
-                    operationException,
-                    rollbackException);
+                try
+                {
+                    using var rollbackCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await RollbackAsync(rollbackCts.Token);
+                }
+                catch (Exception rollbackException)
+                {
+                    throw new AggregateException(
+                        "The unit-of-work operation failed and its transaction could not be rolled back.",
+                        operationException,
+                        rollbackException);
+                }
             }
 
             ExceptionDispatchInfo.Capture(operationException).Throw();

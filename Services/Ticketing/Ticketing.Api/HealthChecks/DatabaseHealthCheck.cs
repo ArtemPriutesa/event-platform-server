@@ -7,15 +7,23 @@ public sealed class DatabaseHealthCheck(TicketingDbContext dbContext) : IHealthC
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
 
-            var canConnect = await dbContext.Database.CanConnectAsync(timeoutCts.Token);
-            return canConnect
-                ? HealthCheckResult.Healthy("Ticketing database connection is healthy.")
-                : HealthCheckResult.Unhealthy("Cannot connect to Ticketing database.");
+            await dbContext.Database.ExecuteSqlRawAsync("SELECT 1;", timeoutCts.Token);
+            return HealthCheckResult.Healthy("Ticketing database connection is healthy.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return HealthCheckResult.Unhealthy("Ticketing database health check timed out.");
         }
         catch (Exception exception)
         {

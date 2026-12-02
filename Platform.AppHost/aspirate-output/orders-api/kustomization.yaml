@@ -12,6 +12,13 @@ configMapGenerator:
     - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
     - HTTP_PORTS=8080
     - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
+    - Authentication__IdentityServer__Authority=http://identity-server:8080
+    - Authentication__IdentityServer__Issuer=EventPlatform.Auth
+    - Authentication__IdentityServer__Audience=EventPlatform.Api
+    - Authentication__IdentityServer__RequireHttpsMetadata=false
+    - Authentication__Keycloak__Authority=http://keycloak:8080/realms/event-platform
+    - Authentication__Keycloak__Audience=EventPlatform.Api
+    - Authentication__Keycloak__RequireHttpsMetadata=false
     - ConnectionStrings__Ticketing=Host=postgres;Port=5432;Username=postgres;Password=REPLACE_WITH_LOCAL_VALUE;Database=ticketing
     - TICKETING_HOST=postgres
     - TICKETING_PORT=5432

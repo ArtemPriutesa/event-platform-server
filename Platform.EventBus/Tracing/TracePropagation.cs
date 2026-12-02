@@ -35,7 +35,7 @@ public static class TracePropagation
             props.Headers,
             static (headers, key) =>
             {
-                if (headers.TryGetValue(key, out var val) && val is not null)
+                if (TryGetHeaderCaseInsensitive(headers, key, out var val) && val is not null)
                 {
                     if (val is byte[] bytes)
                         return [Encoding.UTF8.GetString(bytes)];
@@ -45,5 +45,28 @@ public static class TracePropagation
                 }
                 return [];
             });
+    }
+
+    private static bool TryGetHeaderCaseInsensitive(
+        IDictionary<string, object?> headers,
+        string key,
+        out object? value)
+    {
+        if (headers.TryGetValue(key, out value))
+        {
+            return true;
+        }
+
+        foreach (var pair in headers)
+        {
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
     }
 }

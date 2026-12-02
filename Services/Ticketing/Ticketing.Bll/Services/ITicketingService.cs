@@ -14,5 +14,7 @@ public interface ITicketingService
     Task<IReadOnlyList<TicketTypeResponse>> GetReservationTicketTypesAsync(long id, CancellationToken cancellationToken);
     Task ConfirmReservationAsync(long id, CancellationToken cancellationToken);
     Task CancelReservationAsync(long id, CancellationToken cancellationToken);
+    Task<ReservationResponse> UpdateReservationNoteAsync(long id, string? note, CancellationToken cancellationToken);
+    Task<IReadOnlyList<long>> ExpireStaleReservationsAsync(CancellationToken cancellationToken);
     Task UseTicketAsync(Guid publicId, CancellationToken cancellationToken);
 }

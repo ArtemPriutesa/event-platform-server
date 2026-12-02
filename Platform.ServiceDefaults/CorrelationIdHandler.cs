@@ -6,9 +6,14 @@ public sealed class CorrelationIdHandler(IHttpContextAccessor contextAccessor) :
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var correlationId = contextAccessor.HttpContext?.Request.Headers[CorrelationIdMiddleware.HeaderName].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(correlationId))
+        var correlationId = CorrelationIdAmbient.Value
+            ?? contextAccessor.HttpContext?.Request.Headers[CorrelationIdMiddleware.HeaderName].FirstOrDefault();
+        if (CorrelationIdMiddleware.IsValidCorrelationId(correlationId))
+        {
+            request.Headers.Remove(CorrelationIdMiddleware.HeaderName);
             request.Headers.TryAddWithoutValidation(CorrelationIdMiddleware.HeaderName, correlationId);
+        }
+
         return base.SendAsync(request, cancellationToken);
     }
 }

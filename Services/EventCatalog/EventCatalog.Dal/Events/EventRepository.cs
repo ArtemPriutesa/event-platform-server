@@ -32,18 +32,27 @@ public sealed class EventRepository(IDbSession session)
         string? search,
         string? status,
         long? categoryId,
+        Guid? publicId = null,
         CancellationToken cancellationToken = default)
     {
+        var escapedSearch = EscapeLikePattern(NullIfBlank(search));
         var events = await QueryAsync(
             EventSelect + """
             
             WHERE NOT e.is_deleted
-              AND (@Search IS NULL OR e.title ILIKE '%' || @Search || '%')
+              AND (@Search IS NULL OR e.title ILIKE '%' || @Search || '%' ESCAPE '\')
               AND (@Status IS NULL OR e.status = @Status)
               AND (@CategoryId IS NULL OR e.category_id = @CategoryId)
+              AND (@PublicId IS NULL OR e.public_id = @PublicId)
             ORDER BY e.starts_at, e.id;
             """,
-            new { Search = NullIfBlank(search), Status = NullIfBlank(status)?.ToUpperInvariant(), CategoryId = categoryId },
+            new
+            {
+                Search = escapedSearch,
+                Status = NullIfBlank(status)?.ToUpperInvariant(),
+                CategoryId = categoryId,
+                PublicId = publicId
+            },
             cancellationToken);
         return events;
     }
@@ -180,14 +189,17 @@ public sealed class EventRepository(IDbSession session)
     private static string? NullIfBlank(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private static string? EscapeLikePattern(string? value)
+        => value?.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
     private static Exception Translate(PostgresException exception, long? eventId = null)
         => exception.SqlState switch
         {
             PostgresErrorCodes.NoDataFound => new EventNotFoundException(eventId ?? 0),
-            PostgresErrorCodes.ForeignKeyViolation => new CatalogReferenceNotFoundException(exception.MessageText),
-            PostgresErrorCodes.InvalidParameterValue => new EventValidationException(exception.MessageText),
+            PostgresErrorCodes.ForeignKeyViolation => new CatalogReferenceNotFoundException("Referenced catalog entity was not found."),
+            PostgresErrorCodes.InvalidParameterValue => new EventValidationException("Invalid event parameter value."),
             PostgresErrorCodes.CheckViolation or PostgresErrorCodes.UniqueViolation
-                => new EventConflictException(exception.MessageText),
+                => new EventConflictException("The operation conflicts with an existing record or business constraint."),
             _ => exception
         };
 

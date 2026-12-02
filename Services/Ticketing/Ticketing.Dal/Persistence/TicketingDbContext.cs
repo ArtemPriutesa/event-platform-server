@@ -21,14 +21,20 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
         {
             b.ToTable("processed_events");
             b.HasKey(e => e.EventId);
-            b.Property(e => e.EventType).HasMaxLength(200).IsRequired();
+            b.Property(e => e.EventId).HasColumnName("event_id");
+            b.Property(e => e.EventType).HasColumnName("event_type").HasMaxLength(200).IsRequired();
+            b.Property(e => e.ProcessedAt).HasColumnName("processed_at");
         });
 
         modelBuilder.Entity<EventCatalogCopy>(b =>
         {
             b.ToTable("event_catalog_copies");
             b.HasKey(e => e.EventPublicId);
-            b.Property(e => e.Title).HasMaxLength(250).IsRequired();
+            b.Property(e => e.EventPublicId).HasColumnName("event_public_id");
+            b.Property(e => e.Title).HasColumnName("title").HasMaxLength(250).IsRequired();
+            b.Property(e => e.LastEventAt).HasColumnName("last_event_at");
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         });
     }
 }

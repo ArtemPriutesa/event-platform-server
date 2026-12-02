@@ -1,47 +1,70 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.ServiceDiscovery.Yarp;
-using Microsoft.IdentityModel.Tokens;
 using Platform.ServiceDefaults;
+using Platform.ServiceDefaults.Authentication;
 using Yarp.ReverseProxy.Configuration;
+using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Transforms;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.Host.AddPlatformSerilog("api-gateway");
+builder.Services.AddProblemDetails();
 
-var jwtSection = builder.Configuration.GetSection("JwtSettings");
-var issuer = jwtSection["Issuer"] ?? "EventPlatform.Auth";
-var audience = jwtSection["Audience"] ?? "EventPlatform.Api";
-var secretKey = jwtSection["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is not configured for ApiGateway.");
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = issuer,
-            ValidateAudience = true,
-            ValidAudience = audience,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey)),
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = JwtRegisteredClaimNames.UniqueName,
-            RoleClaimType = ClaimTypes.Role
-        };
-    });
+builder.Services.AddPlatformAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Authenticated", policy => policy.RequireAuthenticatedUser());
 });
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:3000", "http://localhost:5000", "https://localhost:5001"];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("PlatformCors", policy =>
+    {
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth-limit", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
+
+var defaultRequestConfig = new ForwarderRequestConfig
+{
+    ActivityTimeout = TimeSpan.FromSeconds(30)
+};
+
+ClusterConfig CreateCluster(string clusterId, string destinationKey, string address) => new()
+{
+    ClusterId = clusterId,
+    HttpRequest = defaultRequestConfig,
+    Destinations = new Dictionary<string, DestinationConfig>
+    {
+        [destinationKey] = new() { Address = address }
+    }
+};
 
 builder.Services.AddReverseProxy()
     .AddServiceDiscoveryDestinationResolver()
@@ -53,6 +76,7 @@ builder.Services.AddReverseProxy()
             ClusterId = "identity-server",
             Order = -30,
             AuthorizationPolicy = "Anonymous",
+            RateLimiterPolicy = "auth-limit",
             Match = new RouteMatch { Path = "/identity/{**catch-all}" },
             Transforms = [new Dictionary<string, string> { ["PathRemovePrefix"] = "/identity" }]
         },
@@ -62,6 +86,7 @@ builder.Services.AddReverseProxy()
             ClusterId = "auth-api",
             Order = -20,
             AuthorizationPolicy = "Anonymous",
+            RateLimiterPolicy = "auth-limit",
             Match = new RouteMatch { Path = "/auth/{action:regex(^(register|login|refresh-token|verify-email|resend-verification|forgot-password|reset-password)$)}" }
         },
         new RouteConfig
@@ -108,15 +133,51 @@ builder.Services.AddReverseProxy()
         },
         new RouteConfig
         {
-            RouteId = "orders",
-            ClusterId = "orders-api",
+            RouteId = "events-direct",
+            ClusterId = "catalog-api",
             AuthorizationPolicy = "Authenticated",
-            Match = new RouteMatch { Path = "/api/orders/{**catch-all}" },
+            Match = new RouteMatch { Path = "/api/events/{**catch-all}" }
+        },
+        new RouteConfig
+        {
+            RouteId = "orders-subresources",
+            ClusterId = "orders-api",
+            Order = -5,
+            AuthorizationPolicy = "Authenticated",
+            Match = new RouteMatch { Path = "/api/orders/{resource:regex(^(reservations|ticket-types|tickets|orders)$)}/{**catch-all}" },
             Transforms =
             [
                 new Dictionary<string, string> { ["PathRemovePrefix"] = "/api/orders" },
                 new Dictionary<string, string> { ["PathPrefix"] = "/api" }
             ]
+        },
+        new RouteConfig
+        {
+            RouteId = "orders-direct",
+            ClusterId = "orders-api",
+            AuthorizationPolicy = "Authenticated",
+            Match = new RouteMatch { Path = "/api/orders/{**catch-all}" }
+        },
+        new RouteConfig
+        {
+            RouteId = "reservations-direct",
+            ClusterId = "orders-api",
+            AuthorizationPolicy = "Authenticated",
+            Match = new RouteMatch { Path = "/api/reservations/{**catch-all}" }
+        },
+        new RouteConfig
+        {
+            RouteId = "ticket-types-direct",
+            ClusterId = "orders-api",
+            AuthorizationPolicy = "Authenticated",
+            Match = new RouteMatch { Path = "/api/ticket-types/{**catch-all}" }
+        },
+        new RouteConfig
+        {
+            RouteId = "tickets-direct",
+            ClusterId = "orders-api",
+            AuthorizationPolicy = "Authenticated",
+            Match = new RouteMatch { Path = "/api/tickets/{**catch-all}" }
         },
         new RouteConfig
         {
@@ -135,18 +196,19 @@ builder.Services.AddReverseProxy()
         }
     ],
     [
-        new ClusterConfig { ClusterId = "auth-api", Destinations = new Dictionary<string, DestinationConfig> { ["auth"] = new() { Address = "https+http://auth-api" } } },
-        new ClusterConfig { ClusterId = "identity-server", Destinations = new Dictionary<string, DestinationConfig> { ["identity"] = new() { Address = "https+http://identity-server" } } },
-        new ClusterConfig { ClusterId = "payments-api", Destinations = new Dictionary<string, DestinationConfig> { ["payments"] = new() { Address = "https+http://payments-api" } } },
-        new ClusterConfig { ClusterId = "catalog-api", Destinations = new Dictionary<string, DestinationConfig> { ["catalog"] = new() { Address = "https+http://catalog-api" } } },
-        new ClusterConfig { ClusterId = "orders-api", Destinations = new Dictionary<string, DestinationConfig> { ["orders"] = new() { Address = "https+http://orders-api" } } },
-        new ClusterConfig { ClusterId = "reviews-api", Destinations = new Dictionary<string, DestinationConfig> { ["reviews"] = new() { Address = "https+http://reviews-api" } } },
-        new ClusterConfig { ClusterId = "aggregator-api", Destinations = new Dictionary<string, DestinationConfig> { ["aggregator"] = new() { Address = "https+http://aggregator-api" } } }
+        CreateCluster("auth-api", "auth", "https+http://auth-api"),
+        CreateCluster("identity-server", "identity", "https+http://identity-server"),
+        CreateCluster("payments-api", "payments", "https+http://payments-api"),
+        CreateCluster("catalog-api", "catalog", "https+http://catalog-api"),
+        CreateCluster("orders-api", "orders", "https+http://orders-api"),
+        CreateCluster("reviews-api", "reviews", "https+http://reviews-api"),
+        CreateCluster("aggregator-api", "aggregator", "https+http://aggregator-api")
     ])
     .AddTransforms(builderContext =>
     {
         builderContext.AddRequestTransform(transformContext =>
         {
+            transformContext.ProxyRequest.Headers.Remove("X-User-Id");
             var userId = transformContext.HttpContext.User.FindFirstValue(JwtRegisteredClaimNames.Sub)
                 ?? transformContext.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!string.IsNullOrWhiteSpace(userId))
@@ -161,7 +223,9 @@ builder.Services.AddHealthChecks()
     .AddCheck("live", () => HealthCheckResult.Healthy("API Gateway is healthy"), tags: ["live", "ready"]);
 
 var app = builder.Build();
+app.UseExceptionHandler();
 app.UsePlatformRequestContext();
+app.UseCors("PlatformCors");
 app.Use(async (context, next) =>
 {
     var started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -169,12 +233,17 @@ app.Use(async (context, next) =>
     finally
     {
         var route = context.GetEndpoint()?.DisplayName ?? "unmatched";
-        if (context.Response.StatusCode is StatusCodes.Status502BadGateway or StatusCodes.Status503ServiceUnavailable)
+        if (context.Response.StatusCode is StatusCodes.Status502BadGateway
+            or StatusCodes.Status503ServiceUnavailable
+            or StatusCodes.Status504GatewayTimeout)
             app.Logger.LogWarning("Gateway destination unavailable: {Method} {Path} via {Route} -> {StatusCode} in {ElapsedMs} ms from {RemoteIp}", context.Request.Method, context.Request.Path, route, context.Response.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, context.Connection.RemoteIpAddress?.ToString());
+        else if (context.Response.StatusCode == StatusCodes.Status429TooManyRequests)
+            app.Logger.LogWarning("Gateway rate limit exceeded: {Method} {Path} via {Route} -> {StatusCode} in {ElapsedMs} ms from {RemoteIp}", context.Request.Method, context.Request.Path, route, context.Response.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, context.Connection.RemoteIpAddress?.ToString());
         else
             app.Logger.LogInformation("Gateway {Method} {Path} via {Route} -> {StatusCode} in {ElapsedMs} ms from {RemoteIp}", context.Request.Method, context.Request.Path, route, context.Response.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, context.Connection.RemoteIpAddress?.ToString());
     }
 });
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

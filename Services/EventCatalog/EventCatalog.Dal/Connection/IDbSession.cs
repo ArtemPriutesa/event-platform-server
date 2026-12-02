@@ -2,7 +2,7 @@ using Npgsql;
 
 namespace EventCatalog.Dal.Connection;
 
-public interface IDbSession : IAsyncDisposable
+public interface IDbSession : IAsyncDisposable, IDisposable
 {
     NpgsqlTransaction? CurrentTransaction { get; }
     Task<NpgsqlConnection> GetConnectionAsync(CancellationToken cancellationToken = default);

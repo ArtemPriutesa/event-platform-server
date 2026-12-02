@@ -110,14 +110,6 @@ public sealed class AuthController(
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        if (!user.EmailConfirmed)
-        {
-            return Problem(
-                title: "Email not confirmed",
-                detail: "Your email address has not been confirmed. Please verify your email before logging in.",
-                statusCode: StatusCodes.Status403Forbidden);
-        }
-
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (signInResult.IsLockedOut)
         {
@@ -133,6 +125,14 @@ public sealed class AuthController(
                 title: "Invalid credentials",
                 detail: "Invalid username/email or password.",
                 statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (!user.EmailConfirmed)
+        {
+            return Problem(
+                title: "Email not confirmed",
+                detail: "Your email address has not been confirmed. Please verify your email before logging in.",
+                statusCode: StatusCodes.Status403Forbidden);
         }
 
         var roles = await userManager.GetRolesAsync(user);
@@ -193,7 +193,7 @@ public sealed class AuthController(
                 .Where(x => x.UserId == storedToken.UserId && x.RevokedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), cancellationToken);
 
-            Response.Cookies.Delete(RefreshCookieName);
+            DeleteRefreshTokenCookie();
             return Problem(
                 title: "Refresh token reuse detected",
                 detail: "This refresh token has already been revoked. All active sessions have been terminated.",
@@ -208,22 +208,52 @@ public sealed class AuthController(
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        if (!storedToken.User.EmailConfirmed || await userManager.IsLockedOutAsync(storedToken.User))
+        {
+            DeleteRefreshTokenCookie();
+            return Problem(
+                title: "Account unavailable",
+                detail: "Account is locked or email is not confirmed.",
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
         var newRawRefreshToken = jwtTokenService.GenerateRefreshToken();
         var newHash = jwtTokenService.HashToken(newRawRefreshToken);
-        var refreshExpiresAt = DateTimeOffset.UtcNow.AddDays(jwtTokenService.RefreshTokenDays);
+        var rotatedAt = DateTimeOffset.UtcNow;
+        var refreshExpiresAt = rotatedAt.AddDays(jwtTokenService.RefreshTokenDays);
 
-        storedToken.RevokedAt = DateTimeOffset.UtcNow;
-        storedToken.ReplacedByTokenHash = newHash;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var updatedRows = await dbContext.RefreshTokens
+            .Where(x => x.Id == storedToken.Id && x.RevokedAt == null)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.RevokedAt, rotatedAt)
+                      .SetProperty(x => x.ReplacedByTokenHash, newHash),
+                cancellationToken);
+
+        if (updatedRows == 0)
+        {
+            await dbContext.RefreshTokens
+                .Where(x => x.UserId == storedToken.UserId && x.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, rotatedAt), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            DeleteRefreshTokenCookie();
+            return Problem(
+                title: "Refresh token reuse detected",
+                detail: "This refresh token has already been used. All active sessions have been terminated.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
 
         dbContext.RefreshTokens.Add(new RefreshToken
         {
             UserId = storedToken.UserId,
             TokenHash = newHash,
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = rotatedAt,
             ExpiresAt = refreshExpiresAt,
             CreatedByIp = GetClientIp()
         });
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         var roles = await userManager.GetRolesAsync(storedToken.User);
         var accessToken = jwtTokenService.GenerateAccessToken(storedToken.User, roles);
@@ -295,14 +325,17 @@ public sealed class AuthController(
             var storedToken = await dbContext.RefreshTokens
                 .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, cancellationToken);
 
-            if (storedToken is not null && storedToken.IsActive)
+            var currentUserId = GetCurrentUserId();
+            if (storedToken is not null
+                && storedToken.IsActive
+                && (User.IsInRole("Admin") || string.Equals(storedToken.UserId, currentUserId, StringComparison.Ordinal)))
             {
                 storedToken.RevokedAt = DateTimeOffset.UtcNow;
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
         }
 
-        Response.Cookies.Delete(RefreshCookieName);
+        DeleteRefreshTokenCookie();
         return Ok(new { Message = "Logged out successfully." });
     }
 
@@ -458,20 +491,30 @@ public sealed class AuthController(
             return ToIdentityValidationProblem(result);
         }
 
-        return Ok(new { Message = "Password changed successfully." });
+        var now = DateTimeOffset.UtcNow;
+        await dbContext.RefreshTokens
+            .Where(x => x.UserId == user.Id && x.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), cancellationToken);
+        DeleteRefreshTokenCookie();
+
+        return Ok(new { Message = "Password changed successfully. All active sessions have been revoked." });
     }
 
-    private void SetRefreshTokenCookie(string token, DateTimeOffset expiresAt)
-    {
-        Response.Cookies.Append(RefreshCookieName, token, new CookieOptions
+    private CookieOptions BuildRefreshCookieOptions(DateTimeOffset? expiresAt = null)
+        => new()
         {
             HttpOnly = true,
-            Secure = true,
+            Secure = Request.IsHttps,
             SameSite = SameSiteMode.Strict,
             Expires = expiresAt,
             IsEssential = true
-        });
-    }
+        };
+
+    private void SetRefreshTokenCookie(string token, DateTimeOffset expiresAt)
+        => Response.Cookies.Append(RefreshCookieName, token, BuildRefreshCookieOptions(expiresAt));
+
+    private void DeleteRefreshTokenCookie()
+        => Response.Cookies.Delete(RefreshCookieName, BuildRefreshCookieOptions());
 
     private string? GetCurrentUserId()
         => User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);

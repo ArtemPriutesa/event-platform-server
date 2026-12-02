@@ -19,6 +19,14 @@ public sealed class PostgreSqlHealthCheck(NpgsqlDataSource dataSource) : IHealth
                 ? HealthCheckResult.Healthy("PostgreSQL database connection is healthy.")
                 : HealthCheckResult.Unhealthy("PostgreSQL returned an empty response.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return HealthCheckResult.Unhealthy("PostgreSQL database check timed out.");
+        }
         catch (Exception exception)
         {
             return HealthCheckResult.Unhealthy("PostgreSQL database check failed.", exception);

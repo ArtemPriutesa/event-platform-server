@@ -16,10 +16,19 @@ public sealed class TicketingExceptionHandler(
     {
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
+            if (!httpContext.Response.HasStarted)
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
             return true;
         }
 
-        var (status, title) = GetProblem(exception);
+        if (httpContext.Response.HasStarted)
+        {
+            return false;
+        }
+
+        var (status, title, isSafeDomainMessage) = GetProblem(exception);
         if (status >= StatusCodes.Status500InternalServerError)
         {
             logger.LogError(exception, "Unhandled request failure for {RequestPath}", httpContext.Request.Path);
@@ -34,12 +43,13 @@ public sealed class TicketingExceptionHandler(
         }
 
         httpContext.Response.StatusCode = status;
-        httpContext.Response.ContentType = "application/problem+json";
         var detail = environment.IsDevelopment()
             ? exception.Message
             : status >= StatusCodes.Status500InternalServerError
                 ? "The request could not be completed."
-                : title;
+                : isSafeDomainMessage
+                    ? exception.Message
+                    : title;
         var problem = new ProblemDetails
         {
             Status = status,
@@ -47,43 +57,49 @@ public sealed class TicketingExceptionHandler(
             Detail = detail,
             Instance = httpContext.Request.Path
         };
-        await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
+        await httpContext.Response.WriteAsJsonAsync(
+            problem,
+            options: null,
+            contentType: "application/problem+json",
+            cancellationToken: cancellationToken);
         return true;
     }
 
-    private static (int Status, string Title) GetProblem(Exception exception)
+    private static (int Status, string Title, bool IsSafeDomainMessage) GetProblem(Exception exception)
     {
         if (exception is EntityNotFoundException)
         {
-            return (StatusCodes.Status404NotFound, "Resource not found");
+            return (StatusCodes.Status404NotFound, "Resource not found", true);
         }
 
         if (exception is ConflictException)
         {
-            return (StatusCodes.Status409Conflict, "Conflict");
+            return (StatusCodes.Status409Conflict, "Conflict", true);
         }
 
-        if (exception is ValidationException)
+        if (exception is ValidationException or FluentValidation.ValidationException)
         {
-            return (StatusCodes.Status400BadRequest, "Validation failed");
+            return (StatusCodes.Status400BadRequest, "Validation failed", true);
         }
 
         if (exception is DomainException)
         {
-            return (StatusCodes.Status409Conflict, "Conflict");
+            return (StatusCodes.Status409Conflict, "Conflict", true);
         }
 
         for (var current = exception; current is not null; current = current.InnerException!)
         {
             if (current is PostgresException
                 {
-                    SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.CheckViolation
+                    SqlState: PostgresErrorCodes.UniqueViolation
+                        or PostgresErrorCodes.CheckViolation
+                        or PostgresErrorCodes.ForeignKeyViolation
                 })
             {
-                return (StatusCodes.Status409Conflict, "Conflict");
+                return (StatusCodes.Status409Conflict, "Conflict", false);
             }
         }
 
-        return (StatusCodes.Status500InternalServerError, "An unexpected error occurred");
+        return (StatusCodes.Status500InternalServerError, "An unexpected error occurred", false);
     }
 }

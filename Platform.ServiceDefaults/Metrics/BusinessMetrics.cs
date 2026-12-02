@@ -80,8 +80,25 @@ public sealed class BusinessMetrics : IDisposable
     public void RecordReservationCreated() { _reservationsCreated.Add(1); Interlocked.Increment(ref _activeReservations); }
     public void RecordTicketsIssued(int count) => _ticketsIssued.Add(count);
     public void RecordReviewCreated() => _reviewsCreated.Add(1);
-    public void RecordReservationConfirmed() { _reservationsConfirmed.Add(1); Interlocked.Decrement(ref _activeReservations); }
-    public void RecordReservationCancelled() { _reservationsCancelled.Add(1); if (_activeReservations > 0) Interlocked.Decrement(ref _activeReservations); }
+    public void RecordReservationConfirmed() { _reservationsConfirmed.Add(1); DecrementNonNegative(ref _activeReservations); }
+    public void RecordReservationCancelled() { _reservationsCancelled.Add(1); DecrementNonNegative(ref _activeReservations); }
+
+    private static void DecrementNonNegative(ref long counter)
+    {
+        while (true)
+        {
+            var current = Interlocked.Read(ref counter);
+            if (current <= 0)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref counter, current - 1, current) == current)
+            {
+                return;
+            }
+        }
+    }
 
     public void RecordRequestDuration(double milliseconds, string operation) =>
         _requestDuration.Record(milliseconds, new KeyValuePair<string, object?>("operation", operation));

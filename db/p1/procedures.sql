@@ -79,8 +79,8 @@ AS $$
         e.status, e.organizer_id, o.name, e.category_id, c.name,
         v.venue_name, v.address, v.city, v.country, v.capacity
     FROM events AS e
-    JOIN organizers AS o ON o.id = e.organizer_id
-    JOIN categories AS c ON c.id = e.category_id
+    JOIN organizers AS o ON o.id = e.organizer_id AND NOT o.is_deleted
+    JOIN categories AS c ON c.id = e.category_id AND NOT c.is_deleted
     LEFT JOIN event_venues AS v
         ON v.event_id = e.id AND NOT v.is_deleted
     WHERE e.id = p_event_id AND NOT e.is_deleted;
@@ -212,7 +212,12 @@ BEGIN
 
     INSERT INTO event_tags (event_id, tag_id)
     VALUES (p_event_id, p_tag_id)
-    ON CONFLICT (event_id, tag_id) DO NOTHING;
+    ON CONFLICT (event_id, tag_id) DO UPDATE
+    SET is_deleted = FALSE,
+        updated_at = now(),
+        updated_by = current_user,
+        version = event_tags.version + 1
+    WHERE event_tags.is_deleted;
 END;
 $$;
 

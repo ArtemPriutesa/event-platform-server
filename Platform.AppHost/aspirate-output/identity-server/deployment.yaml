@@ -28,4 +28,31 @@ spec:
         envFrom:
         - configMapRef:
             name: identity-server-env
+        env:
+        - name: IdentityServer__SigningCertificate__Password
+          valueFrom:
+            secretKeyRef:
+              name: identityserver-secrets
+              key: signing-certificate-password
+        - name: IdentityServer__PostmanClientSecret
+          valueFrom:
+            secretKeyRef:
+              name: identityserver-secrets
+              key: postman-client-secret
+        - name: IdentityServer__AggregatorClientSecret
+          valueFrom:
+            secretKeyRef:
+              name: identityserver-secrets
+              key: aggregator-client-secret
+        volumeMounts:
+        - name: signing-certificate
+          mountPath: /run/secrets/identityserver
+          readOnly: true
+      volumes:
+      - name: signing-certificate
+        secret:
+          secretName: identityserver-signing
+          items:
+          - key: signing.pfx
+            path: signing.pfx
       terminationGracePeriodSeconds: 180

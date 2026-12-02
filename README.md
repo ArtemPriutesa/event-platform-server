@@ -48,7 +48,8 @@ SQL-таблиці використовують локальні `BIGINT GENERAT
 ```powershell
 $postgresPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $mongoPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$sqlPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+# SQL Server вимагає великі й малі літери, цифри та символи; hex-пароль цю вимогу не виконує.
+$sqlPassword = 'Aa7!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $jwtSecret = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 $keycloakAdminPassword = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 dotnet user-secrets set Parameters:postgres-password $postgresPassword --project Platform.AppHost\Platform.AppHost.csproj
@@ -65,7 +66,7 @@ Remove-Variable postgresPassword, mongoPassword, sqlPassword, jwtSecret, keycloa
 dotnet run --project Platform.AppHost\Platform.AppHost.csproj --launch-profile http
 ```
 
-Aspire AppHost створює PostgreSQL, MongoDB, Redis і SQL Server з постійними volumes; SQL Server містить окремі `IdentityDb`, `IdentityServerConfigurationDb` і `IdentityServerGrantsDb`. Keycloak у Aspire використовує базу `keycloak` у PostgreSQL; Pulumi створює realm, scopes, clients, ролі та demo-користувачів. IdentityServer доступний через Gateway за шляхом `/identity`. Паролі ресурсів та спільний ключ підпису JWT зберігаються в user secrets AppHost. Ticketing та Auth застосовують EF Core міграції, а IdentityServer в Development створює ізольовані схеми конфігураційного й операційного store. Для Event Catalog треба окремо застосувати SQL-скрипти з розділу [ініціалізації баз](#ініціалізація-баз-даних). URL API, журнали та фактичні порти доступні в Aspire Dashboard.
+Aspire AppHost створює PostgreSQL, MongoDB, Redis і SQL Server з постійними volumes; SQL Server містить окремі `IdentityDb`, `IdentityServerConfigurationDb` і `IdentityServerGrantsDb`. Keycloak у Aspire використовує базу `keycloak` у PostgreSQL; Pulumi створює realm, scopes, clients, ролі та demo-користувачів. IdentityServer доступний через Gateway за шляхом `/identity`. Паролі ресурсів та HMAC-ключ Auth.Api зберігаються в user secrets AppHost. IdentityServer автоматично застосовує міграції спільної бази `IdentityDb` та власних Configuration і Persisted Grant stores, а також засіває OIDC-конфігурацію під час запуску. У Development IdentityServer підписує власні токени developer-сертифікатом; поза Development обов'язкові `IdentityServer:SigningCertificate:Path` і пароль PFX у `IdentityServer:SigningCertificate:Password`. Для Event Catalog треба окремо застосувати SQL-скрипти з розділу [ініціалізації баз](#ініціалізація-баз-даних). URL API, журнали та фактичні порти доступні в Aspire Dashboard.
 
 ## Ініціалізація баз даних
 
@@ -360,11 +361,11 @@ Aggregator паралельно отримує каталог і відгуки 
 ## Лабораторна №9: Ідентифікація та авторизація
 
 - `Services/Auth/Auth.Api/` надає ASP.NET Identity, окрему SQL Server базу `IdentityDb`, реєстрацію, вхід, підтвердження email, відновлення пароля та ротацію refresh-токенів (7 днів у HttpOnly cookie). JWT містить ролі й окремі `scope` claims.
-- `Platform.IdentityServer/` використовує базу користувачів Auth та окремі бази `IdentityServerConfigurationDb` і `IdentityServerGrantsDb` для EF Configuration і Persisted Grant stores. Налаштовані OIDC ресурси, scopes, клієнти Postman, Swagger PKCE та service-to-service Client Credentials. Сервіс включений в Aspire і доступний через Gateway під `/identity`; його HMAC підпис перевіряють API та Gateway тим самим секретним ключем.
-- Gateway перевіряє issuer, audience, підпис і строк дії JWT, захищає маршрути сервісів та проксить IdentityServer/Auth API.
+- `Platform.IdentityServer/` використовує базу користувачів Auth та окремі бази `IdentityServerConfigurationDb` і `IdentityServerGrantsDb` для EF Configuration і Persisted Grant stores. Налаштовані OIDC ресурси, scopes, клієнти Postman, Swagger PKCE та service-to-service Client Credentials. Сервіс включений в Aspire і доступний через Gateway під `/identity`; його JWT підписуються асиметричним ключем.
+- Gateway і API приймають JWT від Auth.Api, IdentityServer та налаштованого Keycloak, перевіряючи issuer, audience, підпис і строк дії; Gateway захищає маршрути сервісів та проксить IdentityServer/Auth API.
 - Payments застосовує окремі permission policies `payments.read`, `payments.process` і `payments.refund`; роль Admin має доступ до всіх трьох, звичайний користувач — лише до читання.
-- `infra/keycloak/realm/` містить повний realm import для окремого Docker Compose запуску. Скопіюйте `.env.example` у `.env`, задайте випадкові паролі та запустіть `docker compose --env-file .env up -d` із каталогу `infra/keycloak`.
-- Pulumi-проєкт у `infra/keycloak/` керує ресурсами Keycloak через офіційний provider: realm, API resource servers, scopes, рольові permission policies, OIDC clients, ролі та користувачів. Payments scopes дозволені лише ролі `admin`; для решти API `admin` і `manager` мають запис, `user` і `guest` — читання. Спершу запустіть Aspire і виконайте `npm install`, `pulumi stack init dev`; задайте `keycloak:url` як `http://localhost:8080`, `keycloak:username` як `admin`, а секрети `keycloak:password` та `demoPassword` через `pulumi config set --secret`; потім виконайте `pulumi up`. Пароль провайдера має збігатися з `Parameters:keycloak-admin-password` AppHost.
+- `infra/keycloak/realm/` містить realm import для окремого Docker Compose запуску. Demo-користувачі мають тимчасовий пароль лише для локальної розробки; змініть його перед використанням. Скопіюйте `.env.example` у `.env`, задайте випадкові паролі та запустіть `docker compose --env-file .env up -d` із каталогу `infra/keycloak`.
+- Pulumi-проєкт у `infra/keycloak/` керує ресурсами Keycloak через офіційний provider: realm, API resource servers, scopes, рольові permission policies, OIDC clients, ролі та користувачів. Payments scopes дозволені лише ролі `admin`; для решти API `admin` і `manager` мають запис, `user` і `guest` — читання. Спершу запустіть Aspire і виконайте `npm ci`, `pulumi stack init dev`; задайте `keycloak:url` як `http://localhost:8080`, `keycloak:username` як `admin`, а секрети `keycloak:password` та `demoPassword` через `pulumi config set --secret`; потім виконайте `pulumi up`. Пароль провайдера має збігатися з `Parameters:keycloak-admin-password` AppHost.
 
 
 
@@ -377,6 +378,8 @@ AppHost визначає ресурси `auth-api`, `identity-server`, `payments
 ### Частина 2. Ручний деплой
 
 Детальні команди побудови образів, створення Secrets, застосування ресурсів, перевірки й демонстрації наведено у [`deploy/k8s/README.md`](deploy/k8s/README.md). Точка входу — `kubectl port-forward service/gateway 8080:80`; шлях запиту: браузер/curl → локальний порт 8080 → Service `gateway` (80→8080) → Pod Gateway → DNS `catalog-api` → ClusterIP Service каталогу → Pod EventCatalog API → PostgreSQL `event_catalog`.
+
+Для Production IdentityServer потрібен PFX-сертифікат підпису. Aspirate-манифест монтує зовнішній Secret `identityserver-signing` (ключ `signing.pfx`) у `/run/secrets/identityserver/signing.pfx` і очікує у Secret `identityserver-secrets` ключі `signing-certificate-password`, `postman-client-secret` та `aggregator-client-secret`. Ці Secrets і сертифікат не входять до репозиторію; створіть їх перед деплоєм.
 
 | Ознака | Базові aspirate-output маніфести | Ручні `deploy/k8s` маніфести |
 |---|---|---|
@@ -391,11 +394,4 @@ AppHost визначає ресурси `auth-api`, `identity-server`, `payments
 
 `deploy/k8s/configmap.yaml` містить середовище Production та DNS-адреси кластерів, які реально використовує YARP (`catalog-api`, `orders-api`, `reviews-api`, `aggregator-api`, Auth, IdentityServer і Payments). Паролі БД та JWT не зберігаються в маніфестах: створіть Secrets за прикладами з `deploy/k8s/README.md`. Secret Kubernetes використовує Base64 за замовчуванням, що саме по собі не є шифруванням.
 
-Короткі відповіді на контрольні питання:
-
-- **Навіщо Service, якщо є Pod IP?** Pod-и змінюються під час перезапусків і масштабування. Service дає сталий DNS та розподіляє трафік між готовими Pod-ами.
-- **Чим readiness відрізняється від liveness?** Readiness керує допуском Pod-а до трафіку; liveness визначає, чи слід перезапустити завислий процес. Недоступність БД має знімати готовність, але не повинна сама по собі запускати перезапуск.
-- **Чи зашифрований Kubernetes Secret?** Ні, Base64 — кодування. Для захисту потрібні RBAC, encryption at rest у кластері або зовнішнє сховище секретів.
-
-> Увага до сумісності: фактичні csproj у цій гілці таргетять .NET 10, тоді як завдання вимагає Dockerfile на .NET 8. Файли застосунків не змінювалися; узгодьте target framework або базові образи перед реальною збіркою.
 

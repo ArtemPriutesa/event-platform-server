@@ -19,12 +19,16 @@ public sealed class EventCatalogExceptionMiddleware(
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             logger.LogDebug("Request {Path} was cancelled by the client.", context.Request.Path);
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
         }
         catch (Exception exception)
         {
             var (statusCode, title) = exception switch
             {
-                EventNotFoundException or CatalogReferenceNotFoundException
+                EventNotFoundException or CatalogReferenceNotFoundException or KeyNotFoundException
                     => (StatusCodes.Status404NotFound, "Resource not found"),
                 EventValidationException
                     => (StatusCodes.Status400BadRequest, "Validation failed"),
@@ -40,6 +44,11 @@ public sealed class EventCatalogExceptionMiddleware(
             else
             {
                 logger.LogInformation(exception, "Request to {Path} failed with status {StatusCode}.", context.Request.Path, statusCode);
+            }
+
+            if (context.Response.HasStarted)
+            {
+                throw;
             }
 
             context.Response.StatusCode = statusCode;

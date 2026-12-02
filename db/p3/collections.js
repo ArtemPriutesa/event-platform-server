@@ -66,7 +66,13 @@ const definitions = {
         required: ["displayName"],
         properties: {
           displayName: { bsonType: "string", minLength: 1 },
-          avatarUrl: { bsonType: "string" }
+          avatarUrl: { bsonType: ["string", "null"] },
+          email: {
+            bsonType: ["object", "null"],
+            properties: {
+              value: { bsonType: "string" }
+            }
+          }
         }
       },
       rating: { bsonType: "int", minimum: 1, maximum: 5 },
@@ -78,15 +84,23 @@ const definitions = {
           bsonType: "object",
           required: ["author", "text", "createdAt"],
           properties: {
-            author: { bsonType: "string", minLength: 1 },
+            author: {
+              bsonType: "object",
+              required: ["displayName"],
+              properties: {
+                displayName: { bsonType: "string", minLength: 1 },
+                avatarUrl: { bsonType: ["string", "null"] }
+              }
+            },
             text: { bsonType: "string", minLength: 1 },
             createdAt: { bsonType: "date" }
           }
         }
       },
-      discussionId: { bsonType: "string" },
+      discussionId: { bsonType: ["string", "null"] },
       createdAt: { bsonType: "date" },
-      updatedAt: { bsonType: "date" }
+      updatedAt: { bsonType: ["date", "null"] },
+      version: { bsonType: ["long", "int"] }
     }
   },
   discussions: {
@@ -162,6 +176,7 @@ db.payments.createIndex({ userPublicId: 1, createdAt: -1 });
 db.notifications.createIndex({ userPublicId: 1, createdAt: -1 });
 db.reviews.createIndex({ eventPublicId: 1, createdAt: -1 });
 db.reviews.createIndex({ ticketPublicId: 1 }, { unique: true });
-db.reviews.createIndex({ userPublicId: 1, eventPublicId: 1 }, { unique: true });
+db.reviews.createIndex({ eventPublicId: 1, userPublicId: 1 }, { unique: true });
+db.processedEvents.createIndex({ processedAt: 1 }, { expireAfterSeconds: 2592000 });
 db.discussions.createIndex({ discussionId: 1, createdAt: 1 });
 db.discussions.createIndex({ reviewId: 1, createdAt: 1 });

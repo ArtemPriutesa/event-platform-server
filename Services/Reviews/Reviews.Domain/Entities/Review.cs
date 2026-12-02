@@ -27,15 +27,15 @@ public sealed class Review : BaseEntity
         string userPublicId, Author author, int rating, string text,
         IEnumerable<string>? photos = null, string? discussionId = null)
     {
-        EventPublicId = Required(eventPublicId, nameof(eventPublicId));
+        EventPublicId = NormalizeIdentifier(Required(eventPublicId, nameof(eventPublicId)));
         EventTitleSnapshot = Required(eventTitleSnapshot, nameof(eventTitleSnapshot));
-        TicketPublicId = Required(ticketPublicId, nameof(ticketPublicId));
-        UserPublicId = Required(userPublicId, nameof(userPublicId));
+        TicketPublicId = NormalizeIdentifier(Required(ticketPublicId, nameof(ticketPublicId)));
+        UserPublicId = NormalizeIdentifier(Required(userPublicId, nameof(userPublicId)));
         Author = author ?? throw new DomainException("Review author is required.");
         ChangeRating(rating);
         ChangeText(text);
         if (photos is not null) _photos.AddRange(photos.Select(ValidatePhoto));
-        DiscussionId = string.IsNullOrWhiteSpace(discussionId) ? null : discussionId.Trim();
+        DiscussionId = string.IsNullOrWhiteSpace(discussionId) ? null : NormalizeIdentifier(discussionId.Trim());
     }
 
     public void Update(int rating, string text, IEnumerable<string>? photos)
@@ -68,6 +68,9 @@ public sealed class Review : BaseEntity
 
     private static string Required(string value, string field)
         => string.IsNullOrWhiteSpace(value) ? throw new DomainException($"{field} is required.") : value.Trim();
+
+    private static string NormalizeIdentifier(string value)
+        => Guid.TryParse(value, out var guid) ? guid.ToString("D") : value;
 
     private static string ValidatePhoto(string photo)
         => Uri.TryCreate(photo, UriKind.Absolute, out _)

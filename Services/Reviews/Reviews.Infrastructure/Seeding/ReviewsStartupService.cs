@@ -8,12 +8,13 @@ namespace Reviews.Infrastructure.Seeding;
 public sealed class ReviewsStartupService(
     MongoDbContext context,
     ReviewDataSeeder seeder,
-    ILogger<ReviewsStartupService> logger) : IHostedService
+    IHostEnvironment environment,
+    ILogger<ReviewsStartupService> logger) : BackgroundService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        const int maxAttempts = 15;
-        for (var attempt = 1; ; attempt++)
+        var backoffSeconds = 2;
+        for (var attempt = 1; !stoppingToken.IsCancellationRequested; attempt++)
         {
             try
             {
@@ -32,19 +33,46 @@ public sealed class ReviewsStartupService(
                     new CreateIndexModel<Reviews.Domain.Entities.Review>(
                         Builders<Reviews.Domain.Entities.Review>.IndexKeys.Ascending(x => x.TicketPublicId),
                         new CreateIndexOptions { Name = "ticketPublicId_1", Unique = true })
-                ], cancellationToken);
-                await seeder.SeedAsync(cancellationToken);
+                ], stoppingToken);
+
+                await context.ProcessedEvents.Indexes.CreateOneAsync(
+                    new CreateIndexModel<ProcessedEventDocument>(
+                        Builders<ProcessedEventDocument>.IndexKeys.Ascending(x => x.ProcessedAt),
+                        new CreateIndexOptions
+                        {
+                            Name = "processedAt_ttl_30d",
+                            ExpireAfter = TimeSpan.FromDays(30)
+                        }),
+                    cancellationToken: stoppingToken);
+
+                if (environment.IsDevelopment())
+                {
+                    await seeder.SeedAsync(stoppingToken);
+                }
+
+                logger.LogInformation("Reviews MongoDB indexes initialized on attempt {Attempt}.", attempt);
                 return;
             }
-            catch (MongoException exception) when (attempt < maxAttempts)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
             {
                 logger.LogWarning(exception,
-                    "MongoDB is not ready yet; retrying Reviews startup ({Attempt}/{MaxAttempts})",
-                    attempt, maxAttempts);
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                    "MongoDB initialization attempt {Attempt} failed; retrying in {DelaySeconds}s",
+                    attempt, backoffSeconds);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                backoffSeconds = Math.Min(backoffSeconds * 2, 30);
             }
         }
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

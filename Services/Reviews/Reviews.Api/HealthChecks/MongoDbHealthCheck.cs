@@ -15,6 +15,10 @@ public sealed class MongoDbHealthCheck(MongoDbContext mongoContext) : IHealthChe
             await mongoContext.Database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: timeoutCts.Token);
             return HealthCheckResult.Healthy("MongoDB connection is healthy.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             return HealthCheckResult.Unhealthy("MongoDB health check ping failed.", exception);

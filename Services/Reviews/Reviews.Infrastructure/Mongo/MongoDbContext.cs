@@ -10,10 +10,11 @@ using Reviews.Domain.ValueObjects;
 
 namespace Reviews.Infrastructure.Mongo;
 
-public sealed class MongoDbContext
+public sealed class MongoDbContext : IDisposable
 {
     private static readonly object MappingLock = new();
     private static bool _mappingsRegistered;
+    private readonly MongoClient _client;
     public IMongoDatabase Database { get; }
     public IMongoCollection<Review> Reviews => Database.GetCollection<Review>("reviews");
     public IMongoCollection<ProcessedEventDocument> ProcessedEvents => Database.GetCollection<ProcessedEventDocument>("processedEvents");
@@ -25,8 +26,11 @@ public sealed class MongoDbContext
         settings.ClusterConfigurator = cluster => cluster.Subscribe(new DiagnosticsActivityEventSubscriber());
         settings.ServerSelectionTimeout = TimeSpan.FromSeconds(5);
         settings.MaxConnectionPoolSize = 100;
-        Database = new MongoClient(settings).GetDatabase(options.Value.DatabaseName);
+        _client = new MongoClient(settings);
+        Database = _client.GetDatabase(options.Value.DatabaseName);
     }
+
+    public void Dispose() => _client.Dispose();
 
     private static void RegisterMappings()
     {
@@ -73,6 +77,8 @@ public sealed class MongoDbContext
                 var persistenceConstructor = typeof(Review).GetConstructor(
                     BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null)!;
                 map.MapConstructor(persistenceConstructor);
+                map.UnmapMember(x => x.Photos);
+                map.MapField("_photos").SetElementName("photos");
                 map.UnmapMember(x => x.Comments);
                 map.MapField("_comments").SetElementName("comments");
             });

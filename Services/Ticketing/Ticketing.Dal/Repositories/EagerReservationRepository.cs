@@ -9,6 +9,8 @@ public sealed class EagerReservationRepository(TicketingDbContext context)
 {
     public Task<Reservation?> GetWithDetailsAsync(long id, CancellationToken cancellationToken = default)
         => context.Reservations
+            .AsNoTracking()
+            .AsSplitQuery()
             .Include(reservation => reservation.Details)
             .Include(reservation => reservation.Items)
                 .ThenInclude(item => item.TicketType)

@@ -7,10 +7,10 @@ namespace Reviews.Application.Validation;
 
 public sealed class CreateReviewValidator : AbstractValidator<CreateReviewCommand>
 {
-    public CreateReviewValidator(IReviewQueries queries)
+    public CreateReviewValidator()
     {
         RuleFor(x => x.EventPublicId).NotEmpty();
-        RuleFor(x => x.EventTitleSnapshot).NotEmpty().MaximumLength(200);
+        RuleFor(x => x.EventTitleSnapshot).NotEmpty().MaximumLength(250);
         RuleFor(x => x.TicketPublicId).NotEmpty();
         RuleFor(x => x.UserPublicId).NotEmpty();
         RuleFor(x => x.DisplayName).NotEmpty().MaximumLength(120);
@@ -18,10 +18,8 @@ public sealed class CreateReviewValidator : AbstractValidator<CreateReviewComman
         RuleFor(x => x.AuthorEmail).EmailAddress().When(x => !string.IsNullOrWhiteSpace(x.AuthorEmail));
         RuleFor(x => x.Rating).InclusiveBetween(1, 5);
         RuleFor(x => x.Text).NotEmpty().MaximumLength(5000);
-        RuleFor(x => x.Photos).Must(photos => photos is null || photos.Count <= 10);
-        RuleFor(x => x).MustAsync(async (command, token) =>
-                !await queries.ExistsForUserAndEventAsync(command.UserPublicId, command.EventPublicId, token))
-            .WithMessage("This user has already reviewed the event.");
+        RuleFor(x => x.Photos).Must(photos => photos is null || (photos.Count <= 10 && photos.All(BeAbsoluteUrl)))
+            .WithMessage("At most 10 valid absolute photo URLs are allowed.");
     }
 
     private static bool BeAbsoluteUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out _);
@@ -35,7 +33,8 @@ public sealed class UpdateReviewValidator : AbstractValidator<UpdateReviewComman
         RuleFor(x => x.ExpectedVersion).GreaterThan(0);
         RuleFor(x => x.Rating).InclusiveBetween(1, 5);
         RuleFor(x => x.Text).NotEmpty().MaximumLength(5000);
-        RuleFor(x => x.Photos).Must(photos => photos is null || photos.Count <= 10);
+        RuleFor(x => x.Photos).Must(photos => photos is null || (photos.Count <= 10 && photos.All(url => Uri.TryCreate(url, UriKind.Absolute, out _))))
+            .WithMessage("At most 10 valid absolute photo URLs are allowed.");
     }
 }
 

@@ -21,7 +21,8 @@ public sealed class EventService(
         string? search,
         string? status,
         long? categoryId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? publicId = null)
     {
         ValidateStatusFilter(status);
         if (categoryId is <= 0)
@@ -29,7 +30,7 @@ public sealed class EventService(
             throw new EventValidationException("Category ID must be greater than zero.");
         }
 
-        var result = await unitOfWork.Events.GetAllAsync(search, status, categoryId, cancellationToken);
+        var result = await unitOfWork.Events.GetAllAsync(search, status, categoryId, publicId, cancellationToken);
         return mapper.Map<IReadOnlyList<EventResponse>>(result);
     }
 
@@ -103,21 +104,15 @@ public sealed class EventService(
         ValidateId(request.CategoryId, nameof(request.CategoryId));
         ValidateEvent(request.Title, request.StartsAt, request.EndsAt, request.Venue);
 
-        var existingBefore = await unitOfWork.Events.GetByIdAsync(id, cancellationToken)
-            ?? throw new EventNotFoundException(id);
-        var oldTitle = existingBefore.Title;
-
-        var response = await unitOfWork.ExecuteInTransactionAsync(async token =>
+        var (oldTitle, response) = await unitOfWork.ExecuteInTransactionAsync(async token =>
         {
             if (await unitOfWork.Categories.GetByIdAsync(request.CategoryId, token) is null)
             {
                 throw new CatalogReferenceNotFoundException($"Category {request.CategoryId}");
             }
 
-            if (await unitOfWork.Events.GetByIdAsync(id, token) is null)
-            {
-                throw new EventNotFoundException(id);
-            }
+            var existingBefore = await unitOfWork.Events.GetByIdAsync(id, token)
+                ?? throw new EventNotFoundException(id);
 
             await unitOfWork.Events.UpdateDraftAsync(id, new UpdateEventData(
                 request.CategoryId,
@@ -132,7 +127,7 @@ public sealed class EventService(
                 request.Venue.Capacity), token);
             var item = await unitOfWork.Events.GetByIdAsync(id, token)
                 ?? throw new EventNotFoundException(id);
-            return mapper.Map<EventResponse>(item);
+            return (existingBefore.Title, mapper.Map<EventResponse>(item));
         }, cancellationToken);
 
         // Частина 2.3 — Публікація лише після успішного збереження в БД
@@ -166,15 +161,6 @@ public sealed class EventService(
                 Topology.CatalogEventsExchange,
                 Topology.ProductRenamedRoutingKey,
                 cancellationToken);
-
-            await publisher.PublishAsync(
-                new ProductPriceChangedEvent(response.PublicId, response.Title, 0m, 0m)
-                {
-                    CorrelationId = correlationContext.CorrelationId
-                },
-                Topology.CatalogEventsExchange,
-                Topology.ProductPriceChangedRoutingKey,
-                cancellationToken);
         }
 
         return response;
@@ -192,11 +178,12 @@ public sealed class EventService(
     public async Task DeleteAsync(long id, CancellationToken cancellationToken)
     {
         ValidateId(id, nameof(id));
-        var existing = await unitOfWork.Events.GetByIdAsync(id, cancellationToken);
-
-        await unitOfWork.ExecuteInTransactionAsync(
-            token => unitOfWork.Events.DeleteAsync(id, token),
-            cancellationToken);
+        var existing = await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var current = await unitOfWork.Events.GetByIdAsync(id, token);
+            await unitOfWork.Events.DeleteAsync(id, token);
+            return current;
+        }, cancellationToken);
 
         if (existing is not null)
         {
@@ -268,14 +255,14 @@ public sealed class EventService(
     private async Task ChangeStatusAsync(long id, string status, CancellationToken cancellationToken)
     {
         ValidateId(id, nameof(id));
-        var existing = await unitOfWork.Events.GetByIdAsync(id, cancellationToken);
-        var oldStatus = existing?.Status ?? string.Empty;
+        var (existing, oldStatus) = await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var current = await unitOfWork.Events.GetByIdAsync(id, token);
+            await unitOfWork.Events.ChangeStatusAsync(id, status, token);
+            return (current, current?.Status ?? string.Empty);
+        }, cancellationToken);
 
-        await unitOfWork.ExecuteInTransactionAsync(
-            token => unitOfWork.Events.ChangeStatusAsync(id, status, token),
-            cancellationToken);
-
-        if (existing is not null)
+        if (existing is not null && !string.Equals(oldStatus, status, StringComparison.OrdinalIgnoreCase))
         {
             // Частина 2.3 — Публікація лише після успішного збереження в БД
             // TODO(outbox): Transactional Outbox pattern

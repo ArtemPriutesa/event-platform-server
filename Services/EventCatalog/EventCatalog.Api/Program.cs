@@ -14,12 +14,10 @@ using Serilog;
 using EventCatalog.Api.Grpc;
 using EventCatalog.Api.HealthChecks;
 using EventCatalog.Api.Metrics;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
+using Platform.ServiceDefaults.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -27,41 +25,21 @@ builder.Host.AddPlatformSerilog("catalog-api");
 
 builder.Services.AddControllers();
 builder.Services.AddGrpc(options => options.Interceptors.Add<GrpcLoggingInterceptor>());
-builder.Services.AddGrpcHealthChecks();
+builder.Services.AddGrpcHealthChecks(options =>
+{
+    options.Services.Map(string.Empty, registration => registration.Tags.Contains("ready") && !registration.Tags.Contains("cache"));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-var jwtSection = builder.Configuration.GetSection("JwtSettings");
-var jwtIssuer = jwtSection["Issuer"] ?? "EventPlatform.Auth";
-var jwtAudience = jwtSection["Audience"] ?? "EventPlatform.Api";
-var jwtSecretKey = jwtSection["SecretKey"]
-    ?? throw new InvalidOperationException("JwtSettings:SecretKey is not configured for EventCatalog.Api.");
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = JwtRegisteredClaimNames.UniqueName,
-            RoleClaimType = ClaimTypes.Role
-        };
-    });
+builder.Services.AddPlatformAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddPermissionPolicies("products.read", "products.write");
 
 // Criterion 6 & 7: Register CatalogMetrics as Singleton
 builder.Services.AddSingleton<CatalogMetrics>();
 
 // Частина 1.2 — Підключення через Aspire.RabbitMQ.Client
-builder.AddRabbitMQClient("messaging");
+builder.AddRabbitMQClient("messaging", settings => settings.DisableHealthChecks = true);
 
 // Частина 2.2 — Реєстрація IEventPublisher
 builder.Services.AddEventPublisher();
@@ -88,17 +66,31 @@ builder.Services.AddAutoMapper(configuration =>
 // Criterion 8, 9, 11: Register database & redis health checks with timeout 5s, tags "database", "ready", "cache", "live"
 builder.Services.AddHealthChecks()
     .AddCheck<PostgreSqlHealthCheck>("event_catalog_database", HealthStatus.Unhealthy, tags: new[] { "database", "ready" }, timeout: TimeSpan.FromSeconds(5))
+    .AddCheck<RabbitMqHealthCheck>("rabbitmq", HealthStatus.Unhealthy, tags: new[] { "messaging" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck<RedisHealthCheck>("redis", HealthStatus.Degraded, tags: new[] { "cache", "ready" }, timeout: TimeSpan.FromSeconds(5))
     .AddCheck("live", () => HealthCheckResult.Healthy("EventCatalog process is alive"), tags: new[] { "live" });
 
 var app = builder.Build();
 
-// Частина 1.3 — Оголошення топології на старті
+// Прогрів пулу підключень PostgreSQL перед прийомом /health запитів
 try
 {
+    using var dbWarmupCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
+    await using var dbConnection = await dataSource.OpenConnectionAsync(dbWarmupCts.Token);
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Failed to warm up PostgreSQL connection at startup; health checks will retry");
+}
+
+// Частина 1.3 — Оголошення топології на старті з обмеженим таймаутом
+try
+{
+    using var startupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var connection = app.Services.GetRequiredService<RabbitMQ.Client.IConnection>();
-    await using var channel = await connection.CreateChannelAsync();
-    await Platform.EventBus.Topology.Topology.DeclareTopologyAsync(channel);
+    await using var channel = await connection.CreateChannelAsync(cancellationToken: startupCts.Token);
+    await Platform.EventBus.Topology.Topology.DeclareTopologyAsync(channel, startupCts.Token);
 }
 catch (Exception ex)
 {

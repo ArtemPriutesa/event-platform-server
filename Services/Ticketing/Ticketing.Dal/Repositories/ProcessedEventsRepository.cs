@@ -9,19 +9,15 @@ public sealed class ProcessedEventsRepository(TicketingDbContext context) : IPro
 {
     public async Task<bool> TryAddAsync(Guid eventId, string eventType, CancellationToken ct = default)
     {
-        var existing = await context.ProcessedEvents.AnyAsync(e => e.EventId == eventId, ct);
-        if (existing)
-        {
-            return false;
-        }
-
-        context.ProcessedEvents.Add(new ProcessedEvent
-        {
-            EventId = eventId,
-            EventType = eventType,
-            ProcessedAt = DateTimeOffset.UtcNow
-        });
-        return true;
+        var now = DateTimeOffset.UtcNow;
+        var inserted = await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO processed_events (event_id, event_type, processed_at)
+            VALUES ({eventId}, {eventType}, {now})
+            ON CONFLICT (event_id) DO NOTHING
+            """,
+            ct);
+        return inserted > 0;
     }
 
     public Task<bool> HasBeenProcessedAsync(Guid eventId, CancellationToken ct = default)

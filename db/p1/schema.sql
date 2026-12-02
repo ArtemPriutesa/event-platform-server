@@ -4,7 +4,7 @@
 CREATE TABLE organizers (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(200) NOT NULL,
-    email VARCHAR(320) NOT NULL UNIQUE,
+    email VARCHAR(320) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     created_by TEXT NOT NULL DEFAULT current_user,
     updated_at TIMESTAMPTZ,
@@ -15,7 +15,7 @@ CREATE TABLE organizers (
 
 CREATE TABLE categories (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name VARCHAR(100) NOT NULL UNIQUE,
+    name VARCHAR(100) NOT NULL,
     description VARCHAR(500),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     created_by TEXT NOT NULL DEFAULT current_user,
@@ -42,9 +42,7 @@ CREATE TABLE events (
     updated_by TEXT,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
-    CONSTRAINT events_valid_time CHECK (ends_at > starts_at),
-    CONSTRAINT events_organizer_title_starts_at_key
-        UNIQUE (organizer_id, title, starts_at)
+    CONSTRAINT events_valid_time CHECK (ends_at > starts_at)
 );
 
 CREATE TABLE event_venues (
@@ -65,7 +63,7 @@ CREATE TABLE event_venues (
 
 CREATE TABLE tags (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name VARCHAR(60) NOT NULL UNIQUE,
+    name VARCHAR(60) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     created_by TEXT NOT NULL DEFAULT current_user,
     updated_at TIMESTAMPTZ,
@@ -73,6 +71,22 @@ CREATE TABLE tags (
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0)
 );
+
+CREATE UNIQUE INDEX organizers_email_active_key
+    ON organizers (email)
+    WHERE is_deleted = FALSE;
+
+CREATE UNIQUE INDEX categories_name_active_key
+    ON categories (name)
+    WHERE is_deleted = FALSE;
+
+CREATE UNIQUE INDEX tags_name_active_key
+    ON tags (name)
+    WHERE is_deleted = FALSE;
+
+CREATE UNIQUE INDEX events_organizer_title_starts_at_active_key
+    ON events (organizer_id, title, starts_at)
+    WHERE is_deleted = FALSE;
 
 CREATE TABLE event_tags (
     event_id BIGINT NOT NULL

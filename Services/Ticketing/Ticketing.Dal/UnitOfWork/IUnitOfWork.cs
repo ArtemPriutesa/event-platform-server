@@ -2,7 +2,7 @@ using Ticketing.Dal.Repositories;
 
 namespace Ticketing.Dal.UnitOfWork;
 
-public interface IUnitOfWork
+public interface IUnitOfWork : IAsyncDisposable, IDisposable
 {
     ITicketTypeRepository TicketTypes { get; }
     IReservationRepository Reservations { get; }

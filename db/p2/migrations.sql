@@ -254,4 +254,103 @@ BEGIN
     VALUES ('20261026220421_AddTicketStatusCheck', '9.0.1');
     END IF;
 END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261127221124_AlignCurrentModel') THEN
+    CREATE TABLE event_catalog_copies (
+        "EventPublicId" uuid NOT NULL,
+        "Title" character varying(250) NOT NULL,
+        "LastEventAt" timestamp with time zone NOT NULL,
+        "CreatedAt" timestamp with time zone NOT NULL,
+        "UpdatedAt" timestamp with time zone,
+        CONSTRAINT "PK_event_catalog_copies" PRIMARY KEY ("EventPublicId")
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261127221124_AlignCurrentModel') THEN
+    CREATE TABLE processed_events (
+        "EventId" uuid NOT NULL,
+        "EventType" character varying(200) NOT NULL,
+        "ProcessedAt" timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_processed_events" PRIMARY KEY ("EventId")
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261127221124_AlignCurrentModel') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261127221124_AlignCurrentModel', '9.0.1');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE processed_events RENAME COLUMN "ProcessedAt" TO processed_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE processed_events RENAME COLUMN "EventType" TO event_type;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE processed_events RENAME COLUMN "EventId" TO event_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE event_catalog_copies RENAME COLUMN "Title" TO title;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE event_catalog_copies RENAME COLUMN "UpdatedAt" TO updated_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE event_catalog_copies RENAME COLUMN "LastEventAt" TO last_event_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE event_catalog_copies RENAME COLUMN "CreatedAt" TO created_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    ALTER TABLE event_catalog_copies RENAME COLUMN "EventPublicId" TO event_public_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261201130604_RenameSyncColumnsToSnakeCase') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261201130604_RenameSyncColumnsToSnakeCase', '9.0.1');
+    END IF;
+END $EF$;
 COMMIT;
+

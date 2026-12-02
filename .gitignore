@@ -10,3 +10,6 @@
 Platform.AppHost/aspirate-state.json
 Platform.AppHost/.env
 Platform.AppHost/.env.*
+tempkey.jwk
+*.jwk
+*.pfx

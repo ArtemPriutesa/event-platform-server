@@ -28,4 +28,10 @@ spec:
         envFrom:
         - configMapRef:
             name: aggregator-api-env
+        env:
+        - name: Authentication__IdentityServer__ClientSecret
+          valueFrom:
+            secretKeyRef:
+              name: identityserver-secrets
+              key: aggregator-client-secret
       terminationGracePeriodSeconds: 180

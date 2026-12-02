@@ -10,10 +10,13 @@ configMapGenerator:
   literals:
     - OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY=in_memory
     - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+    - ASPNETCORE_ENVIRONMENT=Production
     - HTTP_PORTS=8080
-    - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
     - JwtSettings__Issuer=EventPlatform.Auth
     - JwtSettings__Audience=EventPlatform.Api
+    - IdentityServer__RunMigrationsOnStartup=true
+    - IdentityServer__SeedConfigurationOnStartup=true
+    - IdentityServer__SigningCertificate__Path=/run/secrets/identityserver/signing.pfx
     - ConnectionStrings__IdentityDb=Server=sqlserver,1433;User ID=sa;Password=REPLACE_WITH_LOCAL_VALUE;TrustServerCertificate=true;Initial Catalog=IdentityDb
     - IDENTITYDB_HOST=sqlserver
     - IDENTITYDB_PORT=1433

@@ -6,15 +6,32 @@ using Reviews.Domain.Exceptions;
 
 namespace Reviews.Api;
 
-public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+public sealed class GlobalExceptionHandler(
+    ILogger<GlobalExceptionHandler> logger,
+    IHostEnvironment environment) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception,
         CancellationToken cancellationToken)
     {
+        if (exception is OperationCanceledException && context.RequestAborted.IsCancellationRequested)
+        {
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
+            return true;
+        }
+
+        if (context.Response.HasStarted)
+        {
+            return false;
+        }
+
         var (status, title) = exception switch
         {
             ValidationException => (StatusCodes.Status400BadRequest, "Request validation failed"),
             DomainException => (StatusCodes.Status400BadRequest, "Domain rule violated"),
+            ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
             NotFoundException => (StatusCodes.Status404NotFound, "Resource not found"),
             ConflictException => (StatusCodes.Status409Conflict, "Resource conflict"),
             MongoWriteException { WriteError.Category: ServerErrorCategory.DuplicateKey }
@@ -35,17 +52,23 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
                 Status = status,
                 Title = title,
                 Instance = context.Request.Path
-            }, cancellationToken);
+            }, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
         }
         else
         {
+            var detail = exception is MongoWriteException
+                ? (environment.IsDevelopment() ? exception.Message : "A conflicting resource already exists.")
+                : status < 500
+                    ? exception.Message
+                    : null;
+
             await context.Response.WriteAsJsonAsync(new ProblemDetails
             {
                 Status = status,
                 Title = title,
-                Detail = status < 500 ? exception.Message : null,
+                Detail = detail,
                 Instance = context.Request.Path
-            }, cancellationToken);
+            }, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
         }
         return true;
     }

@@ -8,8 +8,8 @@ using Auth.Api.Persistence;
 using Auth.Api.Services;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Platform.ServiceDefaults;
@@ -78,7 +78,14 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
-builder.Services.AddScoped<IEmailService, MockEmailService>();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddScoped<IEmailService, MockEmailService>();
+}
+else
+{
+    builder.Services.AddScoped<IEmailService, NoOpProductionEmailService>();
+}
 builder.Services.AddValidatorsFromAssemblyContaining<RegisterRequestValidator>();
 
 builder.Services.AddControllers();
@@ -87,9 +94,15 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddHealthChecks()
-    .AddCheck("live", () => HealthCheckResult.Healthy("Auth.Api process is alive"), tags: ["live", "ready"]);
+    .AddCheck<Auth.Api.HealthChecks.AuthDatabaseHealthCheck>(
+        "identity_database",
+        HealthStatus.Unhealthy,
+        tags: ["database", "ready"],
+        timeout: TimeSpan.FromSeconds(5))
+    .AddCheck("live", () => HealthCheckResult.Healthy("Auth.Api process is alive"), tags: ["live"]);
 
 var app = builder.Build();
+app.UseExceptionHandler();
 app.UsePlatformRequestContext();
 app.UseSerilogRequestLogging();
 
@@ -97,11 +110,11 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+}
 
-    using var scope = app.Services.CreateScope();
-    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await dbContext.Database.MigrateAsync();
-    await RoleSeeder.SeedAsync(scope.ServiceProvider, app.Configuration, isDevelopment: true);
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await RoleSeeder.SeedAsync(scope.ServiceProvider, app.Configuration, app.Environment.IsDevelopment());
 }
 
 app.UseAuthentication();

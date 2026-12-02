@@ -42,10 +42,14 @@ public sealed class ReviewRepository(MongoDbContext context) : IReviewRepository
     // Частина 3.4 — Оновлення назви товару/події в усіх відгуках (UpdateMany)
     public async Task<long> UpdateEventTitleSnapshotAsync(string eventPublicId, string newTitle, CancellationToken cancellationToken = default)
     {
-        var filter = Builders<Review>.Filter.Eq(x => x.EventPublicId, eventPublicId);
+        var normalizedId = Guid.TryParse(eventPublicId.Trim(), out var guid) ? guid.ToString("D") : eventPublicId.Trim();
+        var filter = Builders<Review>.Filter.In(
+            x => x.EventPublicId,
+            [normalizedId, normalizedId.ToUpperInvariant()]);
         var update = Builders<Review>.Update
             .Set(x => x.EventTitleSnapshot, newTitle)
-            .Set(x => x.UpdatedAt, DateTime.UtcNow);
+            .Set(x => x.UpdatedAt, DateTime.UtcNow)
+            .Inc(x => x.Version, 1);
 
         var result = await context.Reviews.UpdateManyAsync(filter, update, cancellationToken: cancellationToken);
         return result.ModifiedCount;

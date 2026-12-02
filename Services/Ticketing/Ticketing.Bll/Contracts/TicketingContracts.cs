@@ -72,6 +72,7 @@ public sealed record ReservationDetailsResponse(
 
 public sealed record ReservationItemResponse(
     long TicketTypeId,
+    Guid EventPublicId,
     string EventTitleSnapshot,
     string TicketTypeNameSnapshot,
     decimal UnitPrice,

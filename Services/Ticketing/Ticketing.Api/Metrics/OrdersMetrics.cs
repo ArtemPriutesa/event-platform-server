@@ -53,19 +53,30 @@ public sealed class OrdersMetrics : IDisposable
     public void RecordOrderConfirmed(string status = "Confirmed")
     {
         _ordersConfirmed.Add(1, new KeyValuePair<string, object?>("order.status", status));
-        if (Interlocked.Read(ref _awaitingValidationCount) > 0)
-        {
-            Interlocked.Decrement(ref _awaitingValidationCount);
-        }
+        DecrementNonNegative(ref _awaitingValidationCount);
     }
 
     public void RecordOrderCancelled(string reason = "UserCancelled")
     {
         _ordersCancelled.Add(1, new KeyValuePair<string, object?>("order.status", "Cancelled"),
                               new KeyValuePair<string, object?>("reason", reason));
-        if (Interlocked.Read(ref _awaitingValidationCount) > 0)
+        DecrementNonNegative(ref _awaitingValidationCount);
+    }
+
+    private static void DecrementNonNegative(ref long counter)
+    {
+        while (true)
         {
-            Interlocked.Decrement(ref _awaitingValidationCount);
+            var current = Interlocked.Read(ref counter);
+            if (current <= 0)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref counter, current - 1, current) == current)
+            {
+                return;
+            }
         }
     }
 

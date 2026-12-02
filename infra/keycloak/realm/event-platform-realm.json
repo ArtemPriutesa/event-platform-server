@@ -4,8 +4,10 @@
   "displayName": "Event Platform (development)",
   "roles": {
     "realm": [
-      { "name": "User", "description": "Standard platform user" },
-      { "name": "Admin", "description": "Platform administrator" }
+      { "name": "admin", "description": "Platform administrator" },
+      { "name": "manager", "description": "Platform manager" },
+      { "name": "user", "description": "Standard platform user" },
+      { "name": "guest", "description": "Read-only platform user" }
     ],
     "client": {
       "orders-api": [ { "name": "orders.read" }, { "name": "orders.write" } ],
@@ -23,7 +25,44 @@
     { "name": "reviews.write", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
     { "name": "payments.read", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
     { "name": "payments.process", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
-    { "name": "payments.refund", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } }
+    { "name": "payments.refund", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true" } },
+    {
+      "name": "authorization-permissions",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "authorization-permissions",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "authorization.permissions",
+            "claim.name": "authorization.permissions",
+            "jsonType.label": "JSON",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "event-platform-api-audience",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "event-platform-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "EventPlatform.Api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
   ],
   "clients": [
     {
@@ -35,7 +74,8 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": ["http://localhost:3000/*", "http://localhost:5000/*"],
       "webOrigins": ["http://localhost:3000", "http://localhost:5000"],
-      "defaultClientScopes": ["web-origins", "acr", "profile", "email", "roles", "orders.read", "products.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["web-origins", "acr", "profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "orders.read", "products.read", "reviews.read"]
     },
     {
       "clientId": "aggregator-service",
@@ -46,7 +86,8 @@
       "secret": "local-dev-aggregator-secret-change-me",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
-      "defaultClientScopes": ["orders.read", "products.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "orders.read", "products.read", "reviews.read"]
     },
     {
       "clientId": "orders-api",
@@ -57,7 +98,8 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "authorizationServicesEnabled": true,
-      "defaultClientScopes": ["orders.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "orders.read", "orders.write"]
     },
     {
       "clientId": "products-api",
@@ -68,18 +110,8 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "authorizationServicesEnabled": true,
-      "defaultClientScopes": ["products.read"]
-    },
-    {
-      "clientId": "payments-service",
-      "name": "Payments service",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "secret": "local-dev-payments-secret-change-me",
-      "serviceAccountsEnabled": true,
-      "standardFlowEnabled": false,
-      "defaultClientScopes": ["payments.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "products.read", "products.write"]
     },
     {
       "clientId": "payments-api",
@@ -90,7 +122,8 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "authorizationServicesEnabled": true,
-      "defaultClientScopes": ["payments.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "payments.read", "payments.process", "payments.refund"]
     },
     {
       "clientId": "reviews-api",
@@ -101,7 +134,8 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "authorizationServicesEnabled": true,
-      "defaultClientScopes": ["reviews.read"]
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["profile", "email", "roles", "authorization-permissions", "event-platform-api-audience", "reviews.read", "reviews.write"]
     }
   ],
   "users": [
@@ -110,16 +144,44 @@
       "enabled": true,
       "emailVerified": true,
       "email": "demo-user@example.test",
+      "attributes": {
+        "authorization.permissions": ["[\"orders.read\",\"products.read\",\"reviews.read\"]"]
+      },
       "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
-      "realmRoles": ["User"]
+      "realmRoles": ["user"]
+    },
+    {
+      "username": "demo-manager",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-manager@example.test",
+      "attributes": {
+        "authorization.permissions": ["[\"orders.read\",\"orders.write\",\"products.read\",\"products.write\",\"reviews.read\",\"reviews.write\"]"]
+      },
+      "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
+      "realmRoles": ["manager"]
+    },
+    {
+      "username": "demo-guest",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-guest@example.test",
+      "attributes": {
+        "authorization.permissions": ["[\"orders.read\",\"products.read\",\"reviews.read\"]"]
+      },
+      "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
+      "realmRoles": ["guest"]
     },
     {
       "username": "demo-admin",
       "enabled": true,
       "emailVerified": true,
       "email": "demo-admin@example.test",
+      "attributes": {
+        "authorization.permissions": ["[\"orders.read\",\"orders.write\",\"products.read\",\"products.write\",\"reviews.read\",\"reviews.write\",\"payments.read\",\"payments.process\",\"payments.refund\"]"]
+      },
       "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
-      "realmRoles": ["Admin", "User"]
+      "realmRoles": ["admin"]
     }
   ]
 }

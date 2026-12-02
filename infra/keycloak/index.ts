@@ -47,6 +47,25 @@ const scopes = scopeNames.map((name, index) => new keycloak.openid.ClientScope(`
   guiOrder: index + 1,
 }, { provider }));
 
+const permissionsClientScope = new keycloak.openid.ClientScope("scope-authorization-permissions", {
+  realmId: realm.id,
+  name: "authorization-permissions",
+  description: "Application permissions used by API authorization policies",
+}, { provider });
+
+new keycloak.openid.UserAttributeProtocolMapper("mapper-authorization-permissions", {
+  realmId: realm.id,
+  clientScopeId: permissionsClientScope.id,
+  name: "authorization-permissions",
+  userAttribute: "authorization.permissions",
+  claimName: "authorization.permissions",
+  claimValueType: "JSON",
+  addToAccessToken: true,
+  addToIdToken: false,
+  addToTokenIntrospection: true,
+  addToUserinfo: false,
+}, { provider });
+
 function createClient(clientId: string, scopesForClient: string[], options: {
   publicClient?: boolean;
   redirectUris?: string[];
@@ -59,6 +78,7 @@ function createClient(clientId: string, scopesForClient: string[], options: {
     name: clientId,
     enabled: true,
     accessType: options.publicClient ? "PUBLIC" : "CONFIDENTIAL",
+    fullScopeAllowed: false,
     standardFlowEnabled: options.publicClient ?? false,
     serviceAccountsEnabled: !options.publicClient,
     directAccessGrantsEnabled: false,
@@ -74,12 +94,19 @@ function createClient(clientId: string, scopesForClient: string[], options: {
     } : {}),
   }, { provider });
 
+  new keycloak.openid.AudienceProtocolMapper(`audience-${clientId}`, {
+    realmId: realm.id,
+    clientId: client.id,
+    name: "event-platform-api-audience",
+    includedCustomAudience: "EventPlatform.Api",
+  }, { provider });
+
   new keycloak.ClientScopeAssignments(`scopes-${clientId}`, {
     realmId: realm.id,
     clientId: client.id,
-    defaultScopes: ["profile", "email", "roles", "web-origins", ...scopesForClient],
+    defaultScopes: ["profile", "email", "roles", "web-origins", permissionsClientScope.name, ...scopesForClient],
     optionalScopes: [],
-  }, { provider });
+  }, { provider, dependsOn: [permissionsClientScope, ...scopes] });
 
   if (isApiResourceServer) {
     const apiScopes = scopesForClient.map(scopeName => new keycloak.openid.ClientAuthorizationScope(
@@ -94,7 +121,7 @@ function createClient(clientId: string, scopesForClient: string[], options: {
       displayName: `${clientId} API`,
       uris: ["/*"],
       scopes: apiScopes.map(scope => scope.name),
-    }, { provider });
+    }, { provider, dependsOn: apiScopes });
 
     const rolePolicy = (roleName: string) => new keycloak.openid.ClientRolePolicy(
       `policy-${clientId}-${roleName}`,
@@ -129,58 +156,65 @@ function createClient(clientId: string, scopesForClient: string[], options: {
         scopes: [scopeName],
         policies: allowedRoles(scopeName).map(roleName => policies[roleName].id),
         decisionStrategy: "AFFIRMATIVE",
-      }, { provider });
+      }, { provider, dependsOn: apiScopes });
     }
   }
 
   return client;
 }
 
-createClient("event-platform-web", ["orders.read", "products.read", "reviews.read"], {
+const webClient = createClient("event-platform-web", ["orders.read", "products.read", "reviews.read"], {
   publicClient: true,
   redirectUris: ["http://localhost:3000/*", "http://localhost:5000/*"],
   webOrigins: ["http://localhost:3000", "http://localhost:5000"],
 });
-createClient("orders-api", ["orders.read", "orders.write"]);
-createClient("products-api", ["products.read", "products.write"]);
-createClient("reviews-api", ["reviews.read", "reviews.write"]);
-createClient("payments-api", ["payments.read", "payments.process", "payments.refund"]);
-createClient("aggregator-service", ["orders.read", "products.read", "reviews.read"]);
+const ordersClient = createClient("orders-api", ["orders.read", "orders.write"]);
+const productsClient = createClient("products-api", ["products.read", "products.write"]);
+const reviewsClient = createClient("reviews-api", ["reviews.read", "reviews.write"]);
+const paymentsClient = createClient("payments-api", ["payments.read", "payments.process", "payments.refund"]);
+const aggregatorClient = createClient("aggregator-service", ["orders.read", "products.read", "reviews.read"]);
 
 const demoPassword = stackConfig.requireSecret("demoPassword");
-const demoUser = new keycloak.User("demo-user", {
-  realmId: realm.id,
-  username: "demo-user",
-  enabled: true,
-  email: "demo-user@example.test",
-  emailVerified: true,
-  firstName: "Demo",
-  lastName: "User",
-  initialPassword: { value: demoPassword, temporary: true },
-}, { provider });
-const demoAdmin = new keycloak.User("demo-admin", {
-  realmId: realm.id,
-  username: "demo-admin",
-  enabled: true,
-  email: "demo-admin@example.test",
-  emailVerified: true,
-  firstName: "Demo",
-  lastName: "Admin",
-  initialPassword: { value: demoPassword, temporary: true },
-}, { provider });
+const userPermissions = {
+  admin: scopeNames,
+  manager: scopeNames.filter(name => !name.startsWith("payments.")),
+  user: scopeNames.filter(name => name.endsWith(".read") && !name.startsWith("payments.")),
+  guest: scopeNames.filter(name => name.endsWith(".read") && !name.startsWith("payments.")),
+};
+const testUsers = Object.entries(userPermissions).map(([roleName, permissions]) => {
+  const username = `demo-${roleName}`;
+  const user = new keycloak.User(`user-${roleName}`, {
+    realmId: realm.id,
+    username,
+    enabled: true,
+    email: `${username}@example.test`,
+    emailVerified: true,
+    firstName: "Demo",
+    lastName: roleName,
+    attributes: {
+      "authorization.permissions": JSON.stringify(permissions),
+    },
+    initialPassword: { value: demoPassword, temporary: false },
+  }, { provider });
 
-new keycloak.UserRoles("demo-user-role-mapping", {
-  realmId: realm.id,
-  userId: demoUser.id,
-  roleIds: [roles.user.id, roles.guest.id],
-  exhaustive: true,
-}, { provider });
-new keycloak.UserRoles("demo-admin-role-mapping", {
-  realmId: realm.id,
-  userId: demoAdmin.id,
-  roleIds: [roles.admin.id, roles.manager.id, roles.user.id, roles.guest.id],
-  exhaustive: true,
-}, { provider });
+  new keycloak.UserRoles(`user-${roleName}-role-mapping`, {
+    realmId: realm.id,
+    userId: user.id,
+    roleIds: [roles[roleName].id],
+    exhaustive: true,
+  }, { provider });
+  return user;
+});
 
 export const realmName = realm.realm;
 export const openIdConfiguration = pulumi.interpolate`${providerConfig.require("url")}/realms/event-platform/.well-known/openid-configuration`;
+export const clientIds = {
+  web: webClient.clientId,
+  orders: ordersClient.clientId,
+  products: productsClient.clientId,
+  reviews: reviewsClient.clientId,
+  payments: paymentsClient.clientId,
+  aggregator: aggregatorClient.clientId,
+};
+export const testUsernames = testUsers.map(user => user.username);
+export const aggregatorClientSecret = aggregatorClient.clientSecret;

@@ -28,6 +28,7 @@ public static class Config
     [
         new ApiResource("EventPlatform.Api", "Event Platform APIs")
         {
+            UserClaims = { "role" },
             Scopes =
             {
                 "orders.read", "orders.write",
@@ -38,41 +39,49 @@ public static class Config
         },
     ];
 
-    public static IEnumerable<Client> Clients(IConfiguration config) =>
-    [
-        // Postman client — AuthorizationCode
-        new Client
-        {
-            ClientId = "postman",
-            ClientName = "Postman",
-            AllowedGrantTypes = GrantTypes.Code,
-            ClientSecrets = { new Secret(config["IdentityServer:PostmanClientSecret"]!.Sha256()) },
-            RedirectUris = { "https://oauth.pstmn.io/v1/callback" },
-            AllowOfflineAccess = true,
-            AllowedScopes = { "openid", "profile", "email", "orders.read", "orders.write",
-                              "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund" },
-        },
-        // Aggregator service — Client Credentials
-        new Client
-        {
-            ClientId = "aggregator_service",
-            ClientName = "Aggregator Service",
-            AllowedGrantTypes = GrantTypes.ClientCredentials,
-            ClientSecrets = { new Secret(config["IdentityServer:AggregatorClientSecret"]!.Sha256()) },
-            AllowedScopes = { "orders.read", "orders.write", "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund" },
-        },
-        // Swagger UI — AuthorizationCode + PKCE
-        new Client
-        {
-            ClientId = "swagger",
-            ClientName = "Swagger UI",
-            AllowedGrantTypes = GrantTypes.Code,
-            RequirePkce = true,
-            RequireClientSecret = false,
-            RedirectUris = { "https://localhost:5001/swagger/oauth2-redirect.html" },
-            AllowedCorsOrigins = { "https://localhost:5001" },
-            AllowedScopes = { "openid", "profile", "email", "orders.read", "orders.write",
-                              "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund" },
-        },
-    ];
+    public static IEnumerable<Client> Clients(IConfiguration config)
+    {
+        var postmanSecret = RequiredSecret(config, "IdentityServer:PostmanClientSecret");
+        var aggregatorSecret = RequiredSecret(config, "IdentityServer:AggregatorClientSecret");
+
+        return
+        [
+            new Client
+            {
+                ClientId = "postman",
+                ClientName = "Postman",
+                AllowedGrantTypes = GrantTypes.Code,
+                ClientSecrets = { new Secret(postmanSecret.Sha256()) },
+                RedirectUris = { "https://oauth.pstmn.io/v1/callback" },
+                AllowOfflineAccess = true,
+                AllowedScopes = { "openid", "profile", "email", "orders.read", "orders.write",
+                                  "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund" },
+            },
+            new Client
+            {
+                ClientId = "aggregator_service",
+                ClientName = "Aggregator Service",
+                AllowedGrantTypes = GrantTypes.ClientCredentials,
+                ClientSecrets = { new Secret(aggregatorSecret.Sha256()) },
+                AllowedScopes = { "orders.read", "products.read", "reviews.read" },
+            },
+            new Client
+            {
+                ClientId = "swagger",
+                ClientName = "Swagger UI",
+                AllowedGrantTypes = GrantTypes.Code,
+                RequirePkce = true,
+                RequireClientSecret = false,
+                RedirectUris = { "https://localhost:5001/swagger/oauth2-redirect.html" },
+                AllowedCorsOrigins = { "https://localhost:5001" },
+                AllowedScopes = { "openid", "profile", "email", "orders.read", "orders.write",
+                                  "products.read", "products.write", "reviews.read", "reviews.write", "payments.read", "payments.process", "payments.refund" },
+            },
+        ];
+    }
+
+    private static string RequiredSecret(IConfiguration config, string key)
+        => config[key] is { Length: > 0 } secret
+            ? secret
+            : throw new InvalidOperationException($"{key} must be configured before seeding IdentityServer clients.");
 }

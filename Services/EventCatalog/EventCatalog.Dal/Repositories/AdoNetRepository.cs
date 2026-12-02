@@ -116,10 +116,16 @@ public class AdoNetRepository<T> : IGenericRepository<T>
         object value,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(columnName)
+            || !System.Text.RegularExpressions.Regex.IsMatch(columnName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        {
+            throw new ArgumentException("Invalid SQL column identifier.", nameof(columnName));
+        }
+
         var connection = await Session.GetConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.Transaction = Session.CurrentTransaction;
-        command.CommandText = $"SELECT * FROM {Map.TableName} WHERE {columnName} = @value AND NOT is_deleted;";
+        command.CommandText = $"SELECT * FROM {Map.TableName} WHERE \"{columnName}\" = @value AND NOT is_deleted;";
         command.Parameters.AddWithValue("value", value);
         await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? Map.Read(reader) : null;

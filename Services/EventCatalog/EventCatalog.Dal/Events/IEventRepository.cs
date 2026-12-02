@@ -8,6 +8,7 @@ public interface IEventRepository
         string? search,
         string? status,
         long? categoryId,
+        Guid? publicId = null,
         CancellationToken cancellationToken = default);
 
     Task<EventCatalogEvent?> GetByIdAsync(long id, CancellationToken cancellationToken = default);

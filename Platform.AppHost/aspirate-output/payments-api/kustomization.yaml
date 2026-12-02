@@ -12,6 +12,13 @@ configMapGenerator:
     - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
     - HTTP_PORTS=8080
     - JwtSettings__SecretKey=REPLACE_WITH_LOCAL_VALUE
+    - Authentication__IdentityServer__Authority=http://identity-server:8080
+    - Authentication__IdentityServer__Issuer=EventPlatform.Auth
+    - Authentication__IdentityServer__Audience=EventPlatform.Api
+    - Authentication__IdentityServer__RequireHttpsMetadata=false
+    - Authentication__Keycloak__Authority=http://keycloak:8080/realms/event-platform
+    - Authentication__Keycloak__Audience=EventPlatform.Api
+    - Authentication__Keycloak__RequireHttpsMetadata=false
     - ConnectionStrings__redis=redis:6379,password=REPLACE_WITH_REDIS_PASSWORD
     - REDIS_HOST=redis
     - REDIS_PORT=6379

@@ -1,3 +1,4 @@
+using System.Data;
 using Npgsql;
 
 namespace EventCatalog.Dal.Connection;
@@ -11,6 +12,12 @@ public sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession
 
     public async Task<NpgsqlConnection> GetConnectionAsync(CancellationToken cancellationToken = default)
     {
+        if (_connection is not null && _connection.State != ConnectionState.Open)
+        {
+            await _connection.DisposeAsync();
+            _connection = null;
+        }
+
         if (_connection is null)
         {
             _connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -35,9 +42,15 @@ public sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession
         var transaction = _transaction
             ?? throw new InvalidOperationException("There is no active transaction to commit.");
 
-        await transaction.CommitAsync(cancellationToken);
-        await transaction.DisposeAsync();
-        _transaction = null;
+        try
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+        finally
+        {
+            await transaction.DisposeAsync();
+            _transaction = null;
+        }
     }
 
     public async Task RollbackAsync(CancellationToken cancellationToken = default)
@@ -45,9 +58,23 @@ public sealed class DbSession(NpgsqlDataSource dataSource) : IDbSession
         var transaction = _transaction
             ?? throw new InvalidOperationException("There is no active transaction to roll back.");
 
-        await transaction.RollbackAsync(cancellationToken);
-        await transaction.DisposeAsync();
+        try
+        {
+            await transaction.RollbackAsync(cancellationToken);
+        }
+        finally
+        {
+            await transaction.DisposeAsync();
+            _transaction = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _transaction?.Dispose();
         _transaction = null;
+        _connection?.Dispose();
+        _connection = null;
     }
 
     public async ValueTask DisposeAsync()

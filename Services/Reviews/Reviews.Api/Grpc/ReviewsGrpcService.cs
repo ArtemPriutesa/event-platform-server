@@ -1,10 +1,14 @@
 using Grpc.Core;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Platform.Contracts;
+using Platform.ServiceDefaults.Authorization;
 using Reviews.Application.Reviews;
 
 namespace Reviews.Api.Grpc;
 
+[Authorize]
+[RequirePermission("reviews.read")]
 public sealed class ReviewsGrpcService(ISender sender) : ReviewsGrpc.ReviewsGrpcBase
 {
     public override async Task<ReviewsReply> GetReviewsForEvent(GetReviewsRequest request, ServerCallContext context)

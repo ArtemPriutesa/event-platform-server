@@ -1,11 +1,15 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Platform.Contracts;
+using Platform.ServiceDefaults.Authorization;
 using Ticketing.Bll.Contracts;
 using Ticketing.Bll.Services;
 using Ticketing.Domain.Exceptions;
 
 namespace Ticketing.Api.Grpc;
 
+[Authorize]
+[RequirePermission("orders.read")]
 public sealed class TicketingGrpcService(ITicketingService ticketing) : TicketingGrpc.TicketingGrpcBase
 {
     public override async Task<ReservationReply> GetReservation(GetReservationRequest request, ServerCallContext context)
@@ -37,10 +41,9 @@ public sealed class TicketingGrpcService(ITicketingService ticketing) : Ticketin
         };
         foreach (var item in reservation.Items)
         {
-            var ticketType = await ticketing.GetTicketTypeAsync(item.TicketTypeId, context.CancellationToken);
             reply.Items.Add(new ReservationLine
             {
-                EventPublicId = ticketType.EventPublicId.ToString(),
+                EventPublicId = item.EventPublicId.ToString(),
                 EventTitle = item.EventTitleSnapshot,
                 TicketType = item.TicketTypeNameSnapshot,
                 Quantity = item.Quantity

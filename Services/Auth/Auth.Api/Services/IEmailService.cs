@@ -10,21 +10,32 @@ public sealed class MockEmailService(ILogger<MockEmailService> logger) : IEmailS
 {
     public Task SendEmailConfirmationAsync(string email, string userId, string token, CancellationToken cancellationToken = default)
     {
-        var encodedToken = Uri.EscapeDataString(token);
-        var link = $"/auth/verify-email?userId={Uri.EscapeDataString(userId)}&token={encodedToken}";
-        logger.LogInformation(
-            "[MOCK EMAIL] Email confirmation for {Email}. UserId={UserId}, Token={Token}, Link={Link}",
-            email, userId, token, link);
+        logger.LogDebug(
+            "[DEV MOCK EMAIL] Email confirmation queued for UserId={UserId} (token length={TokenLength})",
+            userId, token.Length);
         return Task.CompletedTask;
     }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken = default)
     {
-        var encodedToken = Uri.EscapeDataString(token);
-        var link = $"/auth/reset-password?email={Uri.EscapeDataString(email)}&token={encodedToken}";
-        logger.LogInformation(
-            "[MOCK EMAIL] Password reset for {Email}. Token={Token}, Link={Link}",
-            email, token, link);
+        logger.LogDebug(
+            "[DEV MOCK EMAIL] Password reset queued (token length={TokenLength})",
+            token.Length);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class NoOpProductionEmailService(ILogger<NoOpProductionEmailService> logger) : IEmailService
+{
+    public Task SendEmailConfirmationAsync(string email, string userId, string token, CancellationToken cancellationToken = default)
+    {
+        logger.LogWarning("No SMTP/email provider is configured; email confirmation for UserId={UserId} was not sent.", userId);
+        return Task.CompletedTask;
+    }
+
+    public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken = default)
+    {
+        logger.LogWarning("No SMTP/email provider is configured; password reset email was not sent.");
         return Task.CompletedTask;
     }
 }

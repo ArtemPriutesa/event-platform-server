@@ -30,6 +30,11 @@ public sealed class UpdateReviewHandler(IReviewRepository repository)
     {
         var review = await repository.GetByIdAsync(ObjectId.Parse(request.Id), cancellationToken)
             ?? throw new NotFoundException($"Review '{request.Id}' was not found.");
+        if (!request.IsElevated && !string.Equals(review.UserPublicId, request.ActorUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ForbiddenException("You do not have permission to modify this review.");
+        }
+
         review.Update(request.Rating, request.Text, request.Photos);
         await repository.ReplaceAsync(review, request.ExpectedVersion, cancellationToken);
     }
@@ -39,7 +44,17 @@ public sealed class DeleteReviewHandler(IReviewRepository repository)
     : MediatR.IRequestHandler<DeleteReviewCommand>
 {
     public async Task Handle(DeleteReviewCommand request, CancellationToken cancellationToken)
-        => await repository.DeleteAsync(ObjectId.Parse(request.Id), request.ExpectedVersion, cancellationToken);
+    {
+        var reviewId = ObjectId.Parse(request.Id);
+        var review = await repository.GetByIdAsync(reviewId, cancellationToken)
+            ?? throw new NotFoundException($"Review '{request.Id}' was not found.");
+        if (!request.IsElevated && !string.Equals(review.UserPublicId, request.ActorUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ForbiddenException("You do not have permission to delete this review.");
+        }
+
+        await repository.DeleteAsync(reviewId, request.ExpectedVersion, cancellationToken);
+    }
 }
 
 public sealed class GetReviewByIdHandler(IReviewQueries queries)

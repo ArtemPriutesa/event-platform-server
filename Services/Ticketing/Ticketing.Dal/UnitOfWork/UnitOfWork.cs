@@ -117,4 +117,19 @@ public sealed class UnitOfWork(
             return true;
         }, cancellationToken);
     }
+
+    public void Dispose()
+    {
+        _currentTransaction?.Dispose();
+        _currentTransaction = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_currentTransaction is not null)
+        {
+            await _currentTransaction.DisposeAsync();
+            _currentTransaction = null;
+        }
+    }
 }
