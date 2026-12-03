@@ -41,6 +41,12 @@ public sealed class EventService(
         return item is null ? null : mapper.Map<EventResponse>(item);
     }
 
+    public async Task<long?> GetOrganizerIdAsync(long id, CancellationToken cancellationToken)
+    {
+        ValidateId(id, nameof(id));
+        return (await unitOfWork.Events.GetByIdAsync(id, cancellationToken))?.OrganizerId;
+    }
+
     public async Task<EventResponse> CreateAsync(CreateEventRequest request, CancellationToken cancellationToken)
     {
         ValidateId(request.OrganizerId, nameof(request.OrganizerId));

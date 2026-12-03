@@ -23,14 +23,24 @@ builder.Services.AddAuthorization(options =>
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? ["http://localhost:3000", "http://localhost:5000", "https://localhost:5001"];
+    ?? ["http://localhost:3000", "http://localhost:5000", "https://localhost:5001", "http://localhost:8080", "http://localhost:8081"];
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("PlatformCors", policy =>
     {
-        policy.WithOrigins(allowedOrigins)
-            .AllowAnyHeader()
+        if (builder.Environment.IsDevelopment())
+        {
+            policy.SetIsOriginAllowed(origin =>
+                allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase)
+                || (Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.IsLoopback));
+        }
+        else
+        {
+            policy.WithOrigins(allowedOrigins);
+        }
+
+        policy.AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
     });

@@ -107,6 +107,7 @@ public interface IEventService
 {
     Task<IReadOnlyList<EventResponse>> GetAllAsync(string? search, string? status, long? categoryId, CancellationToken cancellationToken, Guid? publicId = null);
     Task<EventResponse?> GetByIdAsync(long id, CancellationToken cancellationToken);
+    Task<long?> GetOrganizerIdAsync(long id, CancellationToken cancellationToken);
     Task<EventResponse> CreateAsync(CreateEventRequest request, CancellationToken cancellationToken);
     Task<EventResponse> UpdateAsync(long id, UpdateEventRequest request, CancellationToken cancellationToken);
     Task PublishAsync(long id, CancellationToken cancellationToken);

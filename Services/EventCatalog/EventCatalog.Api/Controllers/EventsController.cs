@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Platform.ServiceDefaults.Caching;
 using Platform.ServiceDefaults.Authorization;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 
 namespace EventCatalog.Api.Controllers;
 
@@ -47,6 +49,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
         CreateEventRequest request,
         CancellationToken cancellationToken)
     {
+        if (!IsAdmin()) return Forbid();
         var created = await eventService.CreateAsync(request, cancellationToken);
         await cache.RemoveAsync("catalog:events:list", "event created", cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
@@ -62,6 +65,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
         UpdateEventRequest request,
         CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.UpdateAsync(id, request, cancellationToken);
         await InvalidateEventAsync(id, "event updated", cancellationToken);
         return NoContent();
@@ -72,6 +76,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Publish(long id, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.PublishAsync(id, cancellationToken);
         await InvalidateEventAsync(id, "event published", cancellationToken);
         return NoContent();
@@ -82,6 +87,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Finish(long id, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.FinishAsync(id, cancellationToken);
         await InvalidateEventAsync(id, "event finished", cancellationToken);
         return NoContent();
@@ -92,6 +98,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Cancel(long id, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.CancelAsync(id, cancellationToken);
         await InvalidateEventAsync(id, "event cancelled", cancellationToken);
         return NoContent();
@@ -102,6 +109,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.DeleteAsync(id, cancellationToken);
         await InvalidateEventAsync(id, "event deleted", cancellationToken);
         return NoContent();
@@ -112,6 +120,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> AddTag(long id, long tagId, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.AddTagAsync(id, tagId, cancellationToken);
         await InvalidateEventAsync(id, "event tag added", cancellationToken);
         return NoContent();
@@ -122,6 +131,7 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> RemoveTag(long id, long tagId, CancellationToken cancellationToken)
     {
+        if (!await CanManageEventAsync(id, cancellationToken)) return Forbid();
         await eventService.RemoveTagAsync(id, tagId, cancellationToken);
         await InvalidateEventAsync(id, "event tag removed", cancellationToken);
         return NoContent();
@@ -131,5 +141,15 @@ public sealed class EventsController(IEventService eventService, IHybridCache ca
     {
         await cache.RemoveAsync($"catalog:event:{id}", reason, cancellationToken);
         await cache.RemoveAsync("catalog:events:list", reason, cancellationToken);
+    }
+
+    private bool IsAdmin() => User.IsInRole("Admin") || User.IsInRole("admin");
+
+    private async Task<bool> CanManageEventAsync(long id, CancellationToken cancellationToken)
+    {
+        if (IsAdmin()) return true;
+        if (!(User.IsInRole("Organizer") || User.IsInRole("organizer"))) return false;
+        return long.TryParse(User.FindFirstValue("organizer_id"), out var organizerId)
+            && await eventService.GetOrganizerIdAsync(id, cancellationToken) == organizerId;
     }
 }

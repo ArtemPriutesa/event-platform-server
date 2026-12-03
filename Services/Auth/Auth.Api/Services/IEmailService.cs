@@ -10,17 +10,17 @@ public sealed class MockEmailService(ILogger<MockEmailService> logger) : IEmailS
 {
     public Task SendEmailConfirmationAsync(string email, string userId, string token, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug(
-            "[DEV MOCK EMAIL] Email confirmation queued for UserId={UserId} (token length={TokenLength})",
-            userId, token.Length);
+        logger.LogInformation(
+            "[DEV MOCK EMAIL] Email confirmation queued for Email={Email}, UserId={UserId}, Token={Token}",
+            email, userId, token);
         return Task.CompletedTask;
     }
 
     public Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug(
-            "[DEV MOCK EMAIL] Password reset queued (token length={TokenLength})",
-            token.Length);
+        logger.LogInformation(
+            "[DEV MOCK EMAIL] Password reset queued for Email={Email}, Token={Token}",
+            email, token);
         return Task.CompletedTask;
     }
 }

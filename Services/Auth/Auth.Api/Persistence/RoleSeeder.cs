@@ -5,7 +5,7 @@ namespace Auth.Api.Persistence;
 
 public static class RoleSeeder
 {
-    public static readonly string[] DefaultRoles = ["User", "Admin"];
+    public static readonly string[] DefaultRoles = ["User", "Organizer", "Admin"];
 
     public static async Task SeedAsync(
         IServiceProvider services,

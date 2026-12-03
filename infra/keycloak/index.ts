@@ -23,7 +23,7 @@ const realm = new keycloak.Realm("event-platform-realm", {
   sslRequired: "none",
 }, { provider });
 
-const roles = Object.fromEntries(["admin", "manager", "user", "guest"].map(name => [
+const roles = Object.fromEntries(["admin", "organizer", "user"].map(name => [
   name,
   new keycloak.Role(`role-${name}`, {
     realmId: realm.id,
@@ -136,14 +136,15 @@ function createClient(clientId: string, scopesForClient: string[], options: {
       { provider },
     );
     const policies: Record<string, ReturnType<typeof rolePolicy>> = {};
-    for (const roleName of ["admin", "manager", "user", "guest"]) {
+    for (const roleName of ["admin", "organizer", "user"]) {
       policies[roleName] = rolePolicy(roleName);
     }
 
     const allowedRoles = (scopeName: string) => {
       if (scopeName.startsWith("payments.")) return ["admin"];
-      if (scopeName.endsWith(".read")) return ["admin", "manager", "user", "guest"];
-      return ["admin", "manager"];
+      if (scopeName.endsWith(".read")) return ["admin", "organizer", "user"];
+      if (scopeName.startsWith("payments.")) return ["admin"];
+      return ["admin", "organizer"];
     };
 
     for (const scopeName of scopesForClient) {
@@ -177,9 +178,8 @@ const aggregatorClient = createClient("aggregator-service", ["orders.read", "pro
 const demoPassword = stackConfig.requireSecret("demoPassword");
 const userPermissions = {
   admin: scopeNames,
-  manager: scopeNames.filter(name => !name.startsWith("payments.")),
+  organizer: scopeNames.filter(name => name.endsWith(".read") || name.endsWith(".write")),
   user: scopeNames.filter(name => name.endsWith(".read") && !name.startsWith("payments.")),
-  guest: scopeNames.filter(name => name.endsWith(".read") && !name.startsWith("payments.")),
 };
 const testUsers = Object.entries(userPermissions).map(([roleName, permissions]) => {
   const username = `demo-${roleName}`;

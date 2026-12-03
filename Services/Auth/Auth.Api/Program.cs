@@ -31,6 +31,10 @@ var connectionString = builder.Configuration.GetConnectionString("IdentityDb")
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 
+var requireConfirmedEmail = builder.Configuration.GetValue(
+    "Auth:RequireConfirmedEmail",
+    !builder.Environment.IsDevelopment());
+
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
         options.Password.RequiredLength = 8;
@@ -44,7 +48,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
         options.Lockout.AllowedForNewUsers = true;
 
         options.User.RequireUniqueEmail = true;
-        options.SignIn.RequireConfirmedEmail = true;
+        options.SignIn.RequireConfirmedEmail = requireConfirmedEmail;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();

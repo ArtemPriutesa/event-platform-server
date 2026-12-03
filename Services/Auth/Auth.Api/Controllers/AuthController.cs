@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Auth.Api.Controllers;
 
@@ -20,9 +21,13 @@ public sealed class AuthController(
     SignInManager<ApplicationUser> signInManager,
     ApplicationDbContext dbContext,
     IJwtTokenService jwtTokenService,
-    IEmailService emailService) : ControllerBase
+    IEmailService emailService,
+    IOptions<IdentityOptions> identityOptions,
+    ILogger<AuthController> logger) : ControllerBase
 {
     private const string RefreshCookieName = "refreshToken";
+
+    private bool RequireConfirmedEmail => identityOptions.Value.SignIn.RequireConfirmedEmail;
 
     [AllowAnonymous]
     [HttpPost("register")]
@@ -59,7 +64,8 @@ public sealed class AuthController(
         var user = new ApplicationUser
         {
             UserName = request.UserName,
-            Email = request.Email
+            Email = request.Email,
+            EmailConfirmed = !RequireConfirmedEmail
         };
 
         var createResult = await userManager.CreateAsync(user, request.Password);
@@ -70,15 +76,20 @@ public sealed class AuthController(
 
         await userManager.AddToRoleAsync(user, "User");
 
-        var confirmationToken = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        await emailService.SendEmailConfirmationAsync(user.Email!, user.Id, confirmationToken, cancellationToken);
+        if (RequireConfirmedEmail)
+        {
+            var confirmationToken = await userManager.GenerateEmailConfirmationTokenAsync(user);
+            await emailService.SendEmailConfirmationAsync(user.Email!, user.Id, confirmationToken, cancellationToken);
+        }
 
         return Created(string.Empty, new
         {
             user.Id,
             user.UserName,
             user.Email,
-            Message = "Registration successful. Please confirm your email address before logging in."
+            Message = RequireConfirmedEmail
+                ? "Registration successful. Please confirm your email address before logging in."
+                : "Registration successful. You can now sign in."
         });
     }
 
@@ -104,6 +115,7 @@ public sealed class AuthController(
 
         if (user is null)
         {
+            logger.LogWarning("Login failed: user not found for identifier.");
             return Problem(
                 title: "Invalid credentials",
                 detail: "Invalid username/email or password.",
@@ -113,22 +125,44 @@ public sealed class AuthController(
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (signInResult.IsLockedOut)
         {
+            logger.LogWarning("Login rejected: account locked for UserId={UserId}.", user.Id);
             return Problem(
                 title: "Account locked",
                 detail: "Too many failed login attempts. Your account is temporarily locked.",
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
-        if (!signInResult.Succeeded)
+        if (signInResult.IsNotAllowed)
         {
+            var isPasswordValid = await userManager.CheckPasswordAsync(user, request.Password);
+            if (isPasswordValid && RequireConfirmedEmail && !user.EmailConfirmed)
+            {
+                logger.LogWarning("Login rejected: email not confirmed for UserId={UserId}.", user.Id);
+                return Problem(
+                    title: "Email not confirmed",
+                    detail: "Your email address has not been confirmed. Please verify your email before logging in.",
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            logger.LogWarning("Login rejected: sign-in not allowed for UserId={UserId}.", user.Id);
             return Problem(
                 title: "Invalid credentials",
                 detail: "Invalid username/email or password.",
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        if (!user.EmailConfirmed)
+        if (!signInResult.Succeeded)
         {
+            logger.LogWarning("Login failed: invalid password for UserId={UserId}.", user.Id);
+            return Problem(
+                title: "Invalid credentials",
+                detail: "Invalid username/email or password.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (RequireConfirmedEmail && !user.EmailConfirmed)
+        {
+            logger.LogWarning("Login rejected: email not confirmed for UserId={UserId}.", user.Id);
             return Problem(
                 title: "Email not confirmed",
                 detail: "Your email address has not been confirmed. Please verify your email before logging in.",
@@ -208,7 +242,7 @@ public sealed class AuthController(
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        if (!storedToken.User.EmailConfirmed || await userManager.IsLockedOutAsync(storedToken.User))
+        if ((RequireConfirmedEmail && !storedToken.User.EmailConfirmed) || await userManager.IsLockedOutAsync(storedToken.User))
         {
             DeleteRefreshTokenCookie();
             return Problem(
@@ -505,7 +539,7 @@ public sealed class AuthController(
         {
             HttpOnly = true,
             Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Strict,
+            SameSite = SameSiteMode.Lax,
             Expires = expiresAt,
             IsEssential = true
         };

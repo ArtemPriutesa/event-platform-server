@@ -5,9 +5,8 @@
   "roles": {
     "realm": [
       { "name": "admin", "description": "Platform administrator" },
-      { "name": "manager", "description": "Platform manager" },
       { "name": "user", "description": "Standard platform user" },
-      { "name": "guest", "description": "Read-only platform user" }
+      { "name": "organizer", "description": "Event organizer" }
     ],
     "client": {
       "orders-api": [ { "name": "orders.read" }, { "name": "orders.write" } ],
@@ -151,26 +150,15 @@
       "realmRoles": ["user"]
     },
     {
-      "username": "demo-manager",
+      "username": "demo-organizer",
       "enabled": true,
       "emailVerified": true,
-      "email": "demo-manager@example.test",
+      "email": "demo-organizer@example.test",
       "attributes": {
         "authorization.permissions": ["[\"orders.read\",\"orders.write\",\"products.read\",\"products.write\",\"reviews.read\",\"reviews.write\"]"]
       },
       "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
-      "realmRoles": ["manager"]
-    },
-    {
-      "username": "demo-guest",
-      "enabled": true,
-      "emailVerified": true,
-      "email": "demo-guest@example.test",
-      "attributes": {
-        "authorization.permissions": ["[\"orders.read\",\"products.read\",\"reviews.read\"]"]
-      },
-      "credentials": [{ "type": "password", "value": "ChangeMe123!", "temporary": true }],
-      "realmRoles": ["guest"]
+      "realmRoles": ["organizer"]
     },
     {
       "username": "demo-admin",
